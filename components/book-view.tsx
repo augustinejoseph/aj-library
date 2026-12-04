@@ -10,6 +10,8 @@ import { ModelPicker } from "./model-picker";
 import {
   BookOpen,
   Type,
+  Baseline,
+  Palette,
   Layers,
   Bookmark,
   Download,
@@ -90,6 +92,7 @@ export function BookView({
   const [cacheProgress, setCacheProgress] = useState<number | null>(null);
   const [cacheRetry, setCacheRetry] = useState(0);
   const [controls, setControls] = useState(true);
+  const [textColor, setTextColor] = useState("");
   const readerFullscreen = useRef(false);
 
   useEffect(() => {
@@ -718,6 +721,48 @@ export function BookView({
                     }}
                     controls={controls}
                     onToggle={toggleControls}
+                    settings={
+                      <>
+                        <SelectDropdown
+                          label="Text color"
+                          icon={<Baseline size={18} />}
+                          value={textColor}
+                          onChange={setTextColor}
+                          disabled={book.format === "pdf"}
+                          options={[
+                            { value: "", label: "Match background" },
+                            { value: "#202d29", label: "Charcoal" },
+                            { value: "#e4e9e6", label: "Soft white" },
+                            { value: "#705334", label: "Sepia" },
+                          ]}
+                        />
+                        <SelectDropdown
+                          label="Background color"
+                          icon={<Palette size={18} />}
+                          value={theme}
+                          onChange={(value) => onThemeChange(value as Theme)}
+                          options={[
+                            { value: "white", label: "White" },
+                            { value: "paper", label: "Paper" },
+                            { value: "dark", label: "Dark" },
+                            { value: "amoled", label: "AMOLED" },
+                          ]}
+                        />
+                        <SelectDropdown
+                          label="Fullscreen text size"
+                          icon={<Type size={18} />}
+                          value={String(fontSize)}
+                          onChange={(value) => setFontSize(Number(value))}
+                          disabled={book.format === "pdf"}
+                          options={[
+                            { value: "17", label: "Small" },
+                            { value: "19", label: "Medium" },
+                            { value: "23", label: "Large" },
+                            { value: "28", label: "Extra large" },
+                          ]}
+                        />
+                      </>
+                    }
                   >
                     <div className="reader-pages">
                       {section.warnings.length > 0 && (
@@ -739,7 +784,10 @@ export function BookView({
                           highlight={highlight}
                         />
                       )}
-                      <article className="reflow" style={{ fontSize }}>
+                      <article
+                        className="reflow"
+                        style={{ fontSize, color: textColor || undefined }}
+                      >
                         {section.paragraphs[0]?.text?.trim() !==
                           section.chapter.trim() && <h2>{section.chapter}</h2>}
                         {book.format === "pdf" && (

@@ -353,6 +353,9 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     page.getByRole("link", { name: "Back to library", exact: true }),
   ).toBeHidden();
   await page.locator(".reader-viewport").click();
+  await page
+    .getByRole("button", { name: "Exit fullscreen", exact: true })
+    .click();
   await expect(page.locator(".book-detail")).not.toHaveClass(
     /reader-immersive/,
   );
@@ -768,6 +771,34 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
     await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   }
   await viewport.click();
+  const settings = page.getByRole("group", {
+    name: "Fullscreen reading settings",
+  });
+  await expect(settings).toBeVisible();
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  await settings
+    .getByRole("button", { name: "Text color", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "Sepia", exact: true }).click();
+  await expect(page.locator(".reflow")).toHaveCSS("color", "rgb(112, 83, 52)");
+  await settings
+    .getByRole("button", { name: "Background color", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "Paper", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await settings
+    .getByRole("button", { name: "Fullscreen text size", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "Large", exact: true }).click();
+  await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
+  await settings
+    .getByRole("button", { name: "Hide reading settings", exact: true })
+    .click();
+  await expect(settings).toBeHidden();
+  await viewport.click();
+  await settings
+    .getByRole("button", { name: "Exit fullscreen", exact: true })
+    .click();
   await expect(page.locator(".book-detail")).not.toHaveClass(
     /reader-immersive/,
   );
@@ -822,6 +853,9 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await expect(page.locator(".reader-canvas")).toHaveCSS("width", "1000px");
   await page.setViewportSize({ width: 834, height: 1194 });
   await page.locator(".reader-viewport").click();
+  await page
+    .getByRole("button", { name: "Exit fullscreen", exact: true })
+    .click();
   await expect(page.locator(".canvas-navigation")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => !!document.fullscreenElement))

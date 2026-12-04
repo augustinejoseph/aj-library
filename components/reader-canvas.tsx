@@ -1,6 +1,12 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  X,
+} from "lucide-react";
 
 export function ReaderCanvas({
   children,
@@ -13,6 +19,7 @@ export function ReaderCanvas({
   fromEnd = false,
   target,
   busy,
+  settings,
 }: {
   children: React.ReactNode;
   location: string;
@@ -24,6 +31,7 @@ export function ReaderCanvas({
   fromEnd?: boolean;
   target?: string;
   busy: boolean;
+  settings: React.ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(0);
@@ -32,6 +40,7 @@ export function ReaderCanvas({
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swipe = useRef(0);
   const restored = useRef(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -87,6 +96,7 @@ export function ReaderCanvas({
   }, [target, count]);
 
   function turn(direction: number) {
+    setSettingsOpen(false);
     if (direction < 0 && position > 0) setPosition(position - 1);
     else if (direction > 0 && position < count - 1) setPosition(position + 1);
     else if ((direction < 0 && previous) || (direction > 0 && next))
@@ -112,6 +122,7 @@ export function ReaderCanvas({
         } else if (e.key === "Escape" && !controls) onToggle();
       }}
       onWheel={(e) => {
+        if ((e.target as HTMLElement).closest(".reader-settings")) return;
         if (Math.abs(e.deltaY) < 12 && Math.abs(e.deltaX) < 12) return;
         const now = Date.now();
         if (now - wheel.current < 650) return;
@@ -123,6 +134,7 @@ export function ReaderCanvas({
         );
       }}
       onTouchStart={(e) => {
+        if ((e.target as HTMLElement).closest(".reader-settings")) return;
         if (e.touches.length !== 1) {
           touch.current = null;
           return;
@@ -159,12 +171,37 @@ export function ReaderCanvas({
             const x = (e.clientX - bounds.left) / bounds.width;
             if (x < 1 / 3) return turn(-1);
             if (x > 2 / 3) return turn(1);
+            setSettingsOpen((open) => !open);
+            return;
           }
           onToggle();
         }}
       >
         {children}
       </div>
+      {!controls && settingsOpen && (
+        <div
+          className="reader-settings"
+          role="group"
+          aria-label="Fullscreen reading settings"
+        >
+          {settings}
+          <button
+            aria-label="Exit fullscreen"
+            onClick={onToggle}
+            title="Exit fullscreen"
+          >
+            <Minimize2 size={18} />
+          </button>
+          <button
+            aria-label="Hide reading settings"
+            onClick={() => setSettingsOpen(false)}
+            title="Hide reading settings"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
       <footer className="canvas-navigation">
         <button
           aria-label="Previous page"
