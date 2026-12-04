@@ -8,8 +8,18 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 let instance: S3Client;
-const client = () =>
-  (instance ??= new S3Client({
+const client = () => {
+  const missing = [
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+  ].filter((key) => !process.env[key]?.trim());
+  if (missing.length)
+    throw new Error(
+      `R2 storage is not configured. Set ${missing.join(", ")} in APP_CONFIG or the server environment, then restart or redeploy the app.`,
+    );
+  return (instance ??= new S3Client({
     region: "auto",
     requestChecksumCalculation: "WHEN_REQUIRED",
     endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -18,6 +28,7 @@ const client = () =>
       secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
     },
   }));
+};
 const bucket = () => process.env.R2_BUCKET!;
 export const storage = {
   upload: (key: string, mime: string, size?: number) =>

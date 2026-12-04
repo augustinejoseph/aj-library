@@ -26,6 +26,8 @@ Open http://localhost:3004. Add `http://localhost:3004/api/auth/callback/google`
 
 Run `npm run r2:cors` and apply its output to the **private** R2 bucket. This prints configuration; it does not change your Cloudflare account. Direct browser upload/download requires CORS for your exact app origin. Do not enable public bucket access. Signed file URLs expire after 15 minutes. Books upload directly to R2, avoiding Vercel's request-body limit.
 
+Uploads require nonempty `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in `APP_CONFIG` or the server environment. The example leaves credentials blank; replace them with your R2 account ID and bucket credentials, then restart the dev server or redeploy. A URL containing `aj-library..r2.cloudflarestorage.com` means the account ID is empty. Explicit empty environment variables also override values in `APP_CONFIG`; remove or populate those overrides.
+
 ## Deploy on Vercel
 
 1. Create a dedicated Neon database and private R2 bucket; configure CORS. Paste the JSON object from `APP_CONFIG` into the Vercel variable of that name (without the dotenv assignment/outer quotes). Set `AUTH_URL` and `NEXT_PUBLIC_APP_URL` to the deployed HTTPS product origin. If Deployment Protection is enabled, set `VERCEL_AUTOMATION_BYPASS_SECRET` for internal calls to the same deployment.
