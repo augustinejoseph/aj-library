@@ -1,4 +1,11 @@
 import { test, expect } from "@playwright/test";
+async function toggleActions(page: import("@playwright/test").Page) {
+  if (page.viewportSize()!.width <= 760) {
+    if (await page.locator(".sidebar").isVisible())
+      await page.getByRole("button", { name: "Close sidebar" }).click();
+    else await page.getByRole("button", { name: "Expand sidebar" }).click();
+  } else await page.locator(".app-menu summary").click();
+}
 const id = "11111111-1111-4111-8111-111111111111",
   version = "22222222-2222-4222-8222-222222222222";
 const source = {
@@ -65,7 +72,9 @@ async function mockLibrary(
     createdAt: new Date().toISOString(),
   };
   await page.route("**/api/auth/session", (r) =>
-    r.fulfill({ json: { user: { email: "reader@example.com" } } }),
+    r.fulfill({
+      json: { user: { email: "reader@example.com", name: "A. Reader" } },
+    }),
   );
   await page.route("**/api/library/**", async (r) => {
     const p = new URL(r.request().url()).pathname;
@@ -102,9 +111,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
 }) => {
   await mockLibrary(page);
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Your library", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".library-tools")).toBeVisible();
   await page.getByRole("link", { name: /The Practice of Learning/ }).click();
   await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Idea cards", exact: true }).click();
@@ -138,7 +145,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
     .click();
   await expect(page.getByText("Remember this offline.")).toBeVisible();
   await page.screenshot({ path: "/tmp/aj-library-reader.png", fullPage: true });
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
   await page
     .getByRole("button", { name: "Sign out and clear offline data" })
     .first()
@@ -158,19 +165,17 @@ test("phone layout keeps the library usable without horizontal overflow", async 
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLibrary(page);
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Your library", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".library-tools")).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
   await expect(
     page.getByRole("button", { name: "Sign out and clear offline data" }),
   ).toBeVisible();
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
   await page.screenshot({ path: "/tmp/aj-library-mobile.png", fullPage: true });
 });
 
@@ -183,9 +188,7 @@ test("resumes pending processing through the app API after opening the library",
   );
   await page.goto("/");
   await request;
-  await expect(
-    page.getByRole("heading", { name: "Your library", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".library-tools")).toBeVisible();
 });
 
 test("mobile reader keeps contents collapsed and actions compact", async ({
@@ -214,7 +217,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
     .getByRole("button", { name: "Learning through practice" })
     .click();
   await expect(page.locator(".contents-menu")).not.toHaveAttribute("open", "");
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
   await expect(
     page.getByRole("button", { name: "Edit details", exact: true }),
   ).toBeVisible();
@@ -224,7 +227,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   await expect(
     page.getByRole("button", { name: "Mark finished" }),
   ).toBeVisible();
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
   await expect(
     page.getByRole("button", { name: "Text size", exact: true }),
   ).toBeVisible();
@@ -237,10 +240,9 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
     path: "/tmp/aj-library-mobile-reader.png",
     fullPage: true,
   });
-  await page
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Your library" })
-    .click();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.locator(".sidebar .wordmark").click();
+  await page.getByRole("button", { name: "Close sidebar" }).click();
   await expect(page.locator(".category-filter summary")).toContainText(
     "Learning",
   );
@@ -254,9 +256,7 @@ test("idle library sync waits a minute", async ({ page }) => {
     if (new URL(r.url()).pathname === "/api/library/books") reads++;
   });
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Your library", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".library-tools")).toBeVisible();
   await expect(
     page.getByRole("link", { name: /The Practice of Learning/ }),
   ).toBeVisible();
@@ -365,7 +365,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   const label = await page.locator(".canvas-navigation span").innerText();
   const pages = label.match(/Page (\d+) of (\d+)/)!;
   expect(pages[1]).toBe(pages[2]);
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
   await page
     .getByRole("button", { name: "Reset progress", exact: true })
     .click();
@@ -382,9 +382,7 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   await page.goto("/");
   const categories = page.locator(".category-filter");
   await categories.locator("summary").click();
-  await page
-    .getByRole("heading", { name: "Your library", exact: true })
-    .click();
+  await page.locator(".library-tools").click();
   await expect(categories).not.toHaveAttribute("open", "");
   await page.getByRole("link", { name: /The Practice of Learning/ }).click();
   const contents = page.locator(".contents-menu");
@@ -400,10 +398,10 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   );
   const bookmark = page.getByRole("button", { name: "Bookmark", exact: true });
   await expect(bookmark).toHaveCSS("color", "rgb(138, 150, 144)");
-  await page.locator(".app-menu summary").click();
-  await page.locator(".canvas-navigation span").click();
-  await expect(page.locator(".app-menu")).not.toHaveAttribute("open", "");
-  await page.locator(".app-menu summary").click();
+  await toggleActions(page);
+  await page.getByRole("button", { name: "Close sidebar" }).click();
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await toggleActions(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL("/settings");
   await page.getByRole("button", { name: "Provider", exact: true }).click();
@@ -457,7 +455,7 @@ test("book URLs, filters, tabs and browser history survive reloads", async ({
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: "Your library" })
+    .getByRole("link", { name: "Back to all books" })
     .click();
   await expect(page).toHaveURL("/?category=Learning&q=Practice");
   await expect(
@@ -468,5 +466,79 @@ test("book URLs, filters, tabs and browser history survive reloads", async ({
   await page.goto("/books/99999999-9999-4999-8999-999999999999/read");
   await expect(
     page.getByRole("heading", { name: "Book unavailable" }),
+  ).toBeVisible();
+});
+
+test("sidebar, top actions, application popup, and sync feedback", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/");
+  await expect(page.locator(".library-tools")).toBeVisible();
+  await expect(page.locator(".owner")).toHaveText("AA. Reader");
+  await expect(page.locator(".sidebar .add-book")).toHaveCount(0);
+  await expect(page.locator(".topbar .add-book")).toBeVisible();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await page.route("https://apps.ajoseph.dev/apps.json", (r) =>
+    r.fulfill({ status: 503, body: "Unavailable" }),
+  );
+  await page
+    .getByRole("button", { name: "Open application directory" })
+    .click();
+  const popup = page.getByRole("region", { name: "Applications", exact: true });
+  await expect(popup).toBeVisible();
+  const bounds = await popup.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.y).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(
+    page.viewportSize()!.width,
+  );
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(
+    page.viewportSize()!.height,
+  );
+  await page.keyboard.press("Escape");
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/api/library/books", async (r) => {
+    await pending;
+    await r.fulfill({ json: [] });
+  });
+  await page.getByRole("button", { name: "Sync library", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Syncing library" }),
+  ).toBeDisabled();
+  await expect(page.locator(".sync-spin")).toBeVisible();
+  await expect(page.getByText("Syncing…", { exact: true })).toHaveCount(0);
+  finish();
+  await expect(
+    page.getByRole("button", { name: "Sync library", exact: true }),
+  ).toBeEnabled();
+});
+
+test("mobile actions live in the full-height sidebar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await expect(page.locator(".library-tools")).toBeVisible();
+  await expect(page.locator(".page-heading")).toHaveCount(0);
+  await expect(page.locator(".topbar .add-book")).toHaveCount(0);
+  await expect(page.locator(".topbar .aj-spaces-trigger")).toBeVisible();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(page.locator(".sidebar .add-book")).toBeVisible();
+  await expect(page.locator(".sidebar .install-app")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Settings", exact: true }),
+  ).toBeVisible();
+  const bounds = await page.locator(".sidebar").boundingBox();
+  expect(bounds!.y).toBe(0);
+  expect(bounds!.height).toBe(844);
+  await page.getByRole("button", { name: "Close sidebar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Sync library", exact: true }),
   ).toBeVisible();
 });

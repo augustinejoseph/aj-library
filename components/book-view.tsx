@@ -64,6 +64,7 @@ export function BookView({
   tab,
   onTabChange: setTab,
   sectionNumber,
+  menuTarget,
 }: {
   book: CachedBook;
   online: boolean;
@@ -73,14 +74,11 @@ export function BookView({
   tab: string;
   onTabChange: (tab: string) => void;
   sectionNumber?: number;
+  menuTarget: HTMLElement | null;
 }) {
   const [controls, setControls] = useState(true);
   const [fromEnd, setFromEnd] = useState(false);
   const [resetRevision, setResetRevision] = useState(0);
-  const [menuTarget, setMenuTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setMenuTarget(document.getElementById("book-menu-actions"));
-  }, []);
   const [source, setSource] = useState<Source | undefined>(book.source),
     [cards, setCards] = useState<SectionCards[]>(
       book.activeVersion ? book.versions?.[book.activeVersion] || [] : [],

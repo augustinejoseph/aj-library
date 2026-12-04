@@ -581,7 +581,7 @@ small {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  z-index: 100;
+  z-index: 200;
 }
 .modal {
   background: #fff;
@@ -2182,5 +2182,161 @@ a.wordmark {
   }
   .breadcrumbs a {
     font-size: 11px;
+  }
+}
+
+/* Keep navigation and its popups within the viewport. */
+.sidebar {
+  z-index: 100;
+  transition: transform 180ms ease;
+}
+.sidebar > nav:first-of-type {
+  margin-top: 28px;
+}
+.sidebar-collapsed .sidebar {
+  transform: translateX(-100%);
+  visibility: hidden;
+}
+.main {
+  min-width: 0;
+  transition:
+    margin-left 180ms ease,
+    width 180ms ease;
+}
+.sidebar-collapsed .main {
+  margin-left: 0;
+  width: 100%;
+}
+.topbar .aj-spaces-panel {
+  max-height: calc(100dvh - 85px);
+  overflow-y: auto;
+}
+.mobile-sidebar-close {
+  display: none;
+}
+.topbar {
+  position: relative;
+  z-index: 110;
+  height: auto;
+  min-height: 65px;
+  gap: 12px;
+  padding-block: 10px;
+}
+.topbar .breadcrumbs {
+  flex: 1;
+  min-width: 0;
+}
+.topbar .header-actions {
+  margin: 0;
+  gap: 8px;
+}
+.topbar .add-book {
+  width: auto;
+  margin: 0;
+  padding: 9px 12px;
+  white-space: nowrap;
+}
+.breadcrumb-title,
+.book-tile h3,
+.book-tile > p,
+.owner small {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.breadcrumb-title {
+  display: block;
+}
+.sync-spin {
+  animation: library-sync 1s linear infinite;
+}
+@keyframes library-sync {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 760px) {
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 120;
+    width: min(280px, 100vw);
+    height: auto;
+    padding: 20px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: auto;
+    border-right: 1px solid var(--line);
+    box-shadow: 10px 0 30px #203d351a;
+  }
+  .sidebar nav,
+  .sidebar .nav-label {
+    display: grid;
+  }
+  .sidebar-bottom {
+    display: grid;
+  }
+  .main {
+    margin-left: 0;
+    width: 100%;
+  }
+  .topbar {
+    min-height: 48px;
+    height: 48px;
+    border: 0;
+    background: transparent;
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 12px;
+  }
+  .topbar .breadcrumbs {
+    display: none;
+  }
+  .sidebar .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 12px 0 0;
+  }
+  .sidebar .app-menu-items {
+    position: static;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+  .sidebar .mobile-sidebar-close {
+    display: flex;
+    position: absolute;
+    right: 8px;
+    top: 16px;
+  }
+  .sidebar .wordmark {
+    padding-right: 35px;
+  }
+  .shelf {
+    padding-top: 12px;
+  }
+  .topbar .aj-spaces-panel {
+    position: fixed !important;
+    right: 12px !important;
+    top: 52px !important;
+    max-height: calc(100dvh - 64px);
+  }
+  .topbar > div {
+    gap: 5px;
+  }
+  .reader-mode {
+    height: calc(100dvh - 48px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .main {
+    transition: none;
+  }
+  .sync-spin {
+    animation: none;
   }
 }

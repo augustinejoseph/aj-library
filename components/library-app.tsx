@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { AppLink } from "./app-link";
@@ -17,7 +18,9 @@ import {
   RefreshCw,
   Settings,
   ChevronLeft,
-  MoreVertical,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import {
   api,
@@ -78,14 +81,41 @@ export function LibraryApp() {
     [busy, setBusy] = useState(false),
     [model, setModel] = useState(""),
     [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [bookMenuTarget, setBookMenuTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [isMobile, setIsMobile] = useState(false);
+  const [sidebarActions, setSidebarActions] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [name, setName] = useState("");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const refreshPending = useRef<Promise<void> | null>(null);
   const input = useRef<HTMLInputElement>(null);
   async function refresh() {
-    await sync();
-    const remote = await api<CachedBook[]>("books");
-    setBooks(await mergeBooks(remote));
-    setLibraryLoaded(true);
+    if (refreshPending.current) return refreshPending.current;
+    setSyncing(true);
+    const pending = (async () => {
+      await sync();
+      const remote = await api<CachedBook[]>("books");
+      setBooks(await mergeBooks(remote));
+      setLibraryLoaded(true);
+    })();
+    refreshPending.current = pending;
+    try {
+      await pending;
+    } finally {
+      refreshPending.current = null;
+      setSyncing(false);
+    }
   }
   useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const updateMobile = () => setIsMobile(mobile.matches);
+    updateMobile();
+    setSidebarCollapsed(mobile.matches);
+    mobile.addEventListener("change", updateMobile);
     let mounted = true;
     (async () => {
       const db = await local();
@@ -112,8 +142,10 @@ export function LibraryApp() {
         const previous = await db.get("meta", "owner");
         if (previous && previous !== s.user.email) await clearPrivate();
         await db.put("meta", s.user.email, "owner");
+        await db.put("meta", s.user.name || "", "owner-name");
         if (mounted) {
           setEmail(s.user.email);
+          setName(s.user.name || "");
           setSession("ready");
         }
         await refresh();
@@ -122,6 +154,7 @@ export function LibraryApp() {
         if (owner) {
           if (mounted) {
             setEmail(owner);
+            setName((await db.get("meta", "owner-name")) || "");
             setBooks(await db.getAll("books"));
             setLibraryLoaded(true);
             setSession("ready");
@@ -159,6 +192,7 @@ export function LibraryApp() {
     setOnline(navigator.onLine);
     return () => {
       mounted = false;
+      mobile.removeEventListener("change", updateMobile);
       window.removeEventListener("aj-library-cleared", cleared);
       channel?.close();
       window.removeEventListener("online", on);
@@ -324,6 +358,54 @@ export function LibraryApp() {
             (a) => !a.deleted && a.kind === "bookmark",
           ))),
   );
+  const menuActions = (
+    <div
+      className="app-menu-items"
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) {
+          const menu = e.currentTarget.closest("details");
+          if (menu) {
+            menu.open = false;
+            menu.querySelector("summary")?.focus();
+          }
+        }
+      }}
+    >
+      <div id="book-menu-actions" ref={setBookMenuTarget} />
+      <button onClick={openSettings}>
+        <Settings size={16} />
+        Settings
+      </button>
+      <button onClick={logout}>
+        <LogOut size={16} />
+        Sign out and clear offline data
+      </button>
+    </div>
+  );
+  const headerActions = (
+    <div className="header-actions">
+      <InstallApp />
+      <button
+        className="primary add-book"
+        disabled={!online || busy}
+        onClick={() => input.current?.click()}
+      >
+        <Plus size={18} />
+        {busy ? "Adding book…" : "Add a book"}
+      </button>
+      {isMobile ? (
+        menuActions
+      ) : (
+        <Dropdown
+          className="app-menu"
+          label="More actions"
+          summary={<Menu size={20} />}
+        >
+          {menuActions}
+        </Dropdown>
+      )}
+    </div>
+  );
   if (session === "loading")
     return (
       <main className="welcome">
@@ -337,7 +419,7 @@ export function LibraryApp() {
         <div className="wordmark">
           <BookOpen /> AJ Library
         </div>
-        <h1>Your library</h1>
+        <h1>Welcome to AJ Library</h1>
         <button className="primary" onClick={login}>
           Continue with Google
         </button>
@@ -350,53 +432,22 @@ export function LibraryApp() {
       </main>
     );
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+      <aside className="sidebar" id="library-sidebar" inert={sidebarCollapsed}>
         <AppLink className="wordmark plain" href={libraryHref}>
           <span className="brand-icon">
             <BookOpen size={21} />
           </span>
           <span>AJ Library</span>
         </AppLink>
-        <div className="header-actions">
-          <InstallApp />
-          <button
-            className="primary add-book"
-            disabled={!online || busy}
-            onClick={() => input.current?.click()}
-          >
-            <Plus size={18} />
-            {busy ? "Adding book…" : "Add a book"}
-          </button>
-          <Dropdown
-            className="app-menu"
-            label="More actions"
-            summary={<MoreVertical size={20} />}
-          >
-            <div
-              className="app-menu-items"
-              onClick={(e) => {
-                if ((e.target as HTMLElement).closest("button")) {
-                  const menu = e.currentTarget.closest("details");
-                  if (menu) {
-                    menu.open = false;
-                    menu.querySelector("summary")?.focus();
-                  }
-                }
-              }}
-            >
-              <div id="book-menu-actions" />
-              <button onClick={openSettings}>
-                <Settings size={16} />
-                Settings
-              </button>
-              <button onClick={logout}>
-                <LogOut size={16} />
-                Sign out and clear offline data
-              </button>
-            </div>
-          </Dropdown>
-        </div>
+        <button
+          className="icon-button mobile-sidebar-close"
+          aria-label="Close sidebar"
+          onClick={() => setSidebarCollapsed(true)}
+        >
+          <PanelLeftClose size={20} />
+        </button>
+        <div ref={setSidebarActions} className="sidebar-actions" />
         <nav>
           <button
             className={!selected && filter === "all" ? "active" : ""}
@@ -446,34 +497,43 @@ export function LibraryApp() {
           </>
         )}
         <div className="sidebar-bottom">
-          <AppLauncher
-            currentApp="library"
-            registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
-            allowLocalhost={
-              process.env.NODE_ENV === "development" &&
-              process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
-            }
-          />
           <div className="owner">
-            <span>{email[0]?.toUpperCase()}</span>
-            <small>{email}</small>
+            <span>{(name || email)[0]?.toUpperCase()}</span>
+            <small>{name || email.split("@")[0]}</small>
           </div>
         </div>
       </aside>
       <main className="main">
         <header className="topbar">
+          <button
+            className="icon-button sidebar-toggle"
+            aria-label={
+              sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+            }
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="library-sidebar"
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen size={20} />
+            ) : (
+              <PanelLeftClose size={20} />
+            )}
+          </button>
           <nav className="breadcrumbs" aria-label="Breadcrumb">
             {chosen && (
               <>
-                <AppLink href={libraryHref}>
+                <AppLink href={libraryHref} aria-label="Back to all books">
                   <ChevronLeft size={16} />
-                  Your library
                 </AppLink>
-                <span aria-hidden="true">/</span>
                 <span className="breadcrumb-title">{chosen.title}</span>
               </>
             )}
           </nav>
+
+          {isMobile
+            ? sidebarActions && createPortal(headerActions, sidebarActions)
+            : headerActions}
           <div>
             {!online && (
               <span className="badge">
@@ -483,25 +543,24 @@ export function LibraryApp() {
             )}
             <button
               className="icon-button"
-              aria-label="Sync library"
-              disabled={!online}
+              aria-label={syncing ? "Syncing library" : "Sync library"}
+              aria-busy={syncing}
+              disabled={!online || syncing}
               onClick={() => refresh().catch((e) => setError(e.message))}
             >
-              <RefreshCw size={17} />
-            </button>
-            <div className="mobile-account">
-              <AppLauncher
-                currentApp="library"
-                registryUrl={
-                  process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined
-                }
-                allowLocalhost={
-                  process.env.NODE_ENV === "development" &&
-                  process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
-                }
-                iconOnly
+              <RefreshCw
+                size={17}
+                className={syncing ? "sync-spin" : undefined}
               />
-            </div>
+            </button>
+            <AppLauncher
+              currentApp="library"
+              registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
+              allowLocalhost={
+                process.env.NODE_ENV === "development" &&
+                process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
+              }
+            />
           </div>
         </header>
         {error && (
@@ -523,12 +582,13 @@ export function LibraryApp() {
               This book is not in your library or has not been saved on this
               device.
             </p>
-            <AppLink href={libraryHref}>Your library</AppLink>
+            <AppLink href={libraryHref}>All books</AppLink>
           </section>
         ) : selected && !chosen ? (
           <p className="notice">Opening book…</p>
         ) : chosen ? (
           <BookView
+            menuTarget={bookMenuTarget}
             key={chosen.id}
             book={chosen}
             online={online}
@@ -545,16 +605,6 @@ export function LibraryApp() {
           />
         ) : (
           <section className="shelf">
-            <div className="page-heading">
-              <div>
-                <h1>
-                  {category ||
-                    (filter === "reading" && "Currently reading") ||
-                    (filter === "saved" && "Bookmarked books") ||
-                    "Your library"}
-                </h1>
-              </div>
-            </div>
             <div className="library-tools">
               <div className="tabs">
                 {["all", "unread", "reading", "finished"].map((f) => (
