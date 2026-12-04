@@ -18,21 +18,21 @@ All three periodic paths skip hidden documents. Initial load, reconnect, manual 
 
 ## Validation
 
-Latest reader validation on 2026-12-04:
+Latest reader validation on 2026-12-05:
 
 - Production build, TypeScript and formatting checks passed.
-- Six focused browser checks passed: fixed-reader pagination; shared dropdowns and annotation controls; fullscreen side taps and section-crossing swipes; center double taps, typography and bundled-font loading; theme persistence and tablet fullscreen sizing; offline reload, notes and font availability.
-- Browser checks verify all three bundled font files load both online and after an offline reload, typography uses styled controls, and text disables hyphenation and forced extracted line breaks.
-- Inspected generated 390px screenshots of the reader, typography card and font options. Cards retain opaque backgrounds and fit within the mobile viewport.
-- The earlier unit-suite run recorded 31 passed and 12 environment-dependent tests skipped. It was not rerun for the final styling/font changes. The R2 naming assertion is in the database-dependent integration suite, which was skipped without its configured test database.
+- All 13 focused browser checks passed, covering pagination, touch gestures and section boundaries, typography/font loading, theme persistence, tablet fullscreen, dropdown dismissal, offline PDF rendering and fixed pill height/order.
+- Theme matrix checks exercise White, Paper, Dark and AMOLED in regular and fullscreen modes at 390px, 834px and 1280px. They compare pill/popup surfaces, selected option/section/expanded-trigger colors, selected text color and borderless resting icons.
+- A 61-section fixture verifies full list access, navigation to the last section, automatic visibility of the current row, and absence of section inputs. Desktop/tablet checks verify the back link and borderless book-view picker share a row while retaining the chevron.
+- Font-menu checks verify options stay within the scrollable typography popup while pill height remains fixed. Inspected mobile screenshots of the revised dark-theme sections list and expanded font menu.
 
-Physical devices, Safari-specific fullscreen behavior and live R2 operations were not manually exercised; browser tests use API fixtures. These are recorded results from the implementation work, not a new test run for this documentation update.
+Physical devices, Safari-specific fullscreen behavior and live R2 operations were not exercised; browser checks use API fixtures. Unrelated unit and database suites were not rerun for these reader UI changes.
 
 ## Fixed reader refinement
 
 The author/metadata/title heading and visible progress controls have been removed. The breadcrumb displays the title. The three-dot menu after Add a book contains edit, original download, mark-finished, reset-progress, settings and sign-out. Native disclosure keyboard behavior and Escape remain available; selecting an action closes the menu.
 
-The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. A single center tap in fullscreen shows or hides the settings pill; side taps turn pages. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
+The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill stays visible in both modes; side taps turn pages in fullscreen. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
 
 Within-section page position is remembered on this device. Reset progress clears those positions for the book and returns to the first page. Changing typography, viewport dimensions or loading a selected font recalculates pagination. Within-section page indexes do not sync between devices; section progress continues to sync normally.
 
@@ -59,7 +59,9 @@ The settings pill exposes text color, background theme, text size and typography
 
 Extracted paragraph text uses normal whitespace, normal word wrapping and no hyphenation. Source text is unchanged; this is a rendering adjustment. Paragraph gaps and annotation controls are more compact, and fullscreen retains readable edge padding. Chapter headings inherit the selected reading font.
 
-Liquid-glass styling covers the fullscreen pill and normal reader navigation. The pill, dropdown cards and option rows animate on opening; buttons provide press feedback. Menu cards retain a solid theme-aware base with glass highlights. Reduced-motion preferences disable animation, and reduced-transparency preferences use solid surfaces.
+The shared pill and popup cards use the same opaque paper surface. Hover, selected and pressed colors mix the current theme ink into paper; all reader icons and option text inherit theme ink. Touch devices avoid sticky hover colors, focus remains visible, and disabled PDF controls remain dimmed. Navigation sizing is scoped to direct pill children. Reduced-motion preferences disable animation and smooth scrolling.
+
+Sections use numbered, wrapped rows for every source section and a current-location checkmark. A sticky previous/status/next header replaces the numeric input. Opening the disclosure scrolls to the selected section. Typography menus expand inside their scrollable parent popup while the pill retains its fixed height. Desktop/tablet back navigation and the borderless book-view picker share a toolbar row; the chevron remains visible.
 
 Swipe endings suppress compatibility clicks, so a swipe cannot also open controls or turn an extra page. Page turns into the adjacent section run immediately, with progress-save failures still reported through the existing error handler.
 

@@ -421,9 +421,10 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     .getByRole("button", { name: "Previous page", exact: true })
     .click();
   await page.getByRole("button", { name: "Contents", exact: true }).click();
-  await expect(
-    page.getByRole("spinbutton", { name: "Section number" }),
-  ).toHaveValue("1");
+  await expect(page.locator(".reader-section-status")).toHaveText(
+    "Section 1 of 2",
+  );
+  await expect(page.locator(".reader-sections input")).toHaveCount(0);
   await page.getByRole("button", { name: "Contents", exact: true }).click();
   const label = await page.locator(".canvas-navigation > span").innerText();
   const pages = label.match(/Page (\d+) of (\d+)/)!;
@@ -1280,16 +1281,14 @@ for (const width of [390, 1280]) {
       expect(before.x).toBeGreaterThanOrEqual(0);
       expect(before.x + before.width).toBeLessThanOrEqual(width);
       await pill.getByRole("button", { name: "Contents", exact: true }).click();
-      await expect(
-        pill.getByRole("spinbutton", { name: "Section number" }),
-      ).toBeVisible();
+      await expect(pill.locator(".reader-section-status")).toHaveText(
+        "Section 1 of 1",
+      );
+      await expect(pill.locator("input")).toHaveCount(0);
       await pill.getByRole("button", { name: "Contents", exact: true }).click();
       await pill
         .getByRole("button", { name: "Typography", exact: true })
         .click();
-      const typographyHeight = await pill
-        .locator(".typography-options")
-        .evaluate((element) => (element as HTMLElement).offsetHeight);
       await pill
         .getByRole("button", { name: "Reading font", exact: true })
         .click();
@@ -1299,15 +1298,166 @@ for (const width of [390, 1280]) {
       expect(
         await pill.evaluate((element) => (element as HTMLElement).offsetHeight),
       ).toBe(pillHeight);
-      expect(
-        await pill
-          .locator(".typography-options")
-          .evaluate((element) => (element as HTMLElement).offsetHeight),
-      ).toBe(typographyHeight);
+      const containment = await pill
+        .locator(".typography-options")
+        .evaluate((panel) => {
+          const menu = panel.querySelector("details[open] .dropdown-panel")!;
+          return {
+            inside: panel.contains(menu),
+            overflow: getComputedStyle(panel).overflowY,
+            position: getComputedStyle(menu).position,
+            width: menu.clientWidth <= panel.clientWidth,
+          };
+        });
+      expect(containment).toEqual({
+        inside: true,
+        overflow: "auto",
+        position: "static",
+        width: true,
+      });
       await pill.getByRole("button", { name: "Literata", exact: true }).click();
       await pill
         .getByRole("button", { name: "Typography", exact: true })
         .click();
     }
+  });
+}
+
+for (const width of [390, 834, 1280]) {
+  test(`reader surfaces and contained menus work across themes at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mockLibrary(page);
+    const chapters = structuredClone(source);
+    chapters.sections = Array.from({ length: 61 }, (_, index) => ({
+      ...source.sections[0],
+      id: `p${index + 1}`,
+      page: index + 1,
+      chapter: `Chapter ${index + 1}`,
+    }));
+    await page.route("**/api/library/books/*/source", (route) =>
+      route.fulfill({ json: chapters }),
+    );
+    await page.goto("/");
+    await openBook(page);
+    const pill = page.getByRole("group", { name: "Reading controls" });
+    if (width > 760) {
+      const back = page.locator(".reader-toolbar .reader-back");
+      const picker = page.getByRole("button", {
+        name: "Book view",
+        exact: true,
+      });
+      const backBounds = (await back.boundingBox())!;
+      const pickerBounds = (await picker.boundingBox())!;
+      expect(
+        Math.abs(
+          backBounds.y +
+            backBounds.height / 2 -
+            pickerBounds.y -
+            pickerBounds.height / 2,
+        ),
+      ).toBeLessThan(2);
+      await expect(picker).toHaveCSS("border-top-width", "0px");
+      await expect(picker.locator("svg")).toBeVisible();
+    }
+    for (const fullscreen of [false, true]) {
+      if (fullscreen)
+        await pill
+          .getByRole("button", { name: "Hide reader controls" })
+          .click();
+      for (const theme of ["White", "Paper", "Dark", "AMOLED"]) {
+        await pill
+          .getByRole("button", { name: "Background color", exact: true })
+          .click();
+        await pill.getByRole("button", { name: theme, exact: true }).click();
+        await pill
+          .getByRole("button", { name: "Contents", exact: true })
+          .click();
+        await expect(pill.locator(".chapter-list button")).toHaveCount(61);
+        await expect(pill.locator("input")).toHaveCount(0);
+        const selected = pill.locator('[aria-current="location"]');
+        await expect(selected).toBeVisible();
+        const colors = await pill.evaluate((element) => {
+          const panel = element.querySelector(".reader-section-options")!;
+          const selected = element.querySelector('[aria-current="location"]')!;
+          const summary = element.querySelector("details[open] > summary")!;
+          const themeChoice = element.querySelector(
+            '[aria-label="Background color options"] button[aria-pressed="true"]',
+          )!;
+          const restingTrigger = element.querySelector(
+            '[aria-label="Text color"]',
+          )!;
+          return {
+            option: getComputedStyle(themeChoice).backgroundColor,
+            optionInk: getComputedStyle(themeChoice).color,
+            ink: getComputedStyle(element).color,
+            restingBorder: getComputedStyle(restingTrigger).borderTopWidth,
+            restingBackground: getComputedStyle(restingTrigger).backgroundColor,
+            pill: getComputedStyle(element).backgroundColor,
+            panel: getComputedStyle(panel).backgroundColor,
+            selected: getComputedStyle(selected).backgroundColor,
+            expanded: getComputedStyle(summary).backgroundColor,
+          };
+        });
+        expect(colors.pill).toBe(colors.panel);
+        expect(colors.selected).toBe(colors.expanded);
+        expect(colors.option).toBe(colors.selected);
+        expect(colors.optionInk).toBe(colors.ink);
+        expect(colors.restingBorder).toBe("0px");
+        expect(colors.restingBackground).toBe("rgba(0, 0, 0, 0)");
+        expect(colors.selected).not.toBe(colors.pill);
+        await pill
+          .getByRole("button", { name: "Chapter 61", exact: false })
+          .click();
+        await pill
+          .getByRole("button", { name: "Contents", exact: true })
+          .click();
+        await expect(pill.locator(".reader-section-status")).toHaveText(
+          "Section 61 of 61",
+        );
+        await expect(
+          pill.locator('[aria-current="location"]'),
+        ).toBeInViewport();
+        if (fullscreen && theme === "Dark")
+          await page.screenshot({
+            path: `/tmp/aj-reader-sections-${width}.png`,
+          });
+        await pill
+          .getByRole("button", { name: "Contents", exact: true })
+          .click();
+        await pill
+          .getByRole("button", { name: "Typography", exact: true })
+          .click();
+        await pill
+          .getByRole("button", { name: "Reading font", exact: true })
+          .click();
+        await expect(
+          pill.getByRole("button", { name: "Literata", exact: true }),
+        ).toBeInViewport();
+        const panel = pill.locator(".typography-options");
+        const options = panel.locator("details[open] .dropdown-panel");
+        const panelBounds = (await panel.boundingBox())!;
+        const optionBounds = (await options.boundingBox())!;
+        expect(optionBounds.x).toBeGreaterThanOrEqual(panelBounds.x);
+        expect(optionBounds.x + optionBounds.width).toBeLessThanOrEqual(
+          panelBounds.x + panelBounds.width,
+        );
+        expect(optionBounds.y).toBeGreaterThanOrEqual(panelBounds.y);
+        expect(optionBounds.y + optionBounds.height).toBeLessThanOrEqual(
+          panelBounds.y + panelBounds.height,
+        );
+        if (fullscreen && theme === "Dark")
+          await page.screenshot({ path: `/tmp/aj-reader-font-${width}.png` });
+        await pill
+          .getByRole("button", { name: "Literata", exact: true })
+          .click();
+        await pill
+          .getByRole("button", { name: "Typography", exact: true })
+          .click();
+      }
+    }
+    await page.screenshot({ path: `/tmp/aj-reader-refined-${width}.png` });
   });
 }

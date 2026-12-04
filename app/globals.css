@@ -1892,7 +1892,7 @@ small {
   color: var(--muted);
   font-family: sans-serif;
 }
-.canvas-navigation button {
+.canvas-navigation > button {
   width: 36px;
   height: 36px;
   padding: 0;
@@ -1921,6 +1921,9 @@ small {
   padding-top: 0;
 }
 .reader-settings {
+  --reader-hover: color-mix(in srgb, var(--ink) 7%, var(--paper));
+  --reader-selected: color-mix(in srgb, var(--ink) 12%, var(--paper));
+  --reader-pressed: color-mix(in srgb, var(--ink) 18%, var(--paper));
   position: relative;
   flex: 0 0 58px;
   height: 58px;
@@ -1930,16 +1933,24 @@ small {
   align-items: center;
   gap: 4px;
   padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper);
   color: var(--ink);
-  box-shadow:
-    0 12px 40px #0002,
-    0 2px 8px #0001,
-    inset 0 1px 0 #ffffff80,
-    inset 0 -1px 0 #ffffff18;
+  box-shadow: 0 8px 28px #0002;
   animation: reader-glass-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reader-settings > button,
+.reader-settings .dropdown button,
+.reader-settings .dropdown summary {
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 180ms ease,
+    scale 180ms ease;
 }
 .reader-settings > button,
 .reader-settings > .dropdown.icon-select > summary {
@@ -1947,93 +1958,49 @@ small {
   place-items: center;
   width: 44px;
   height: 44px;
+  min-height: 44px;
   padding: 0;
-  border: 0;
   border-radius: 50%;
-  background: transparent;
-  color: var(--ink);
-  transition:
-    background 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    scale 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.reader-settings svg {
+.reader-settings svg,
+.reader-settings .dropdown svg {
   width: 20px;
   height: 20px;
   stroke-width: 1.75;
+  flex-shrink: 0;
+  color: inherit;
 }
-.reader-settings > button:hover,
-.reader-settings .icon-select > summary:hover,
-.reader-settings .icon-select[open] > summary {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-  box-shadow: inset 0 1px 0 #ffffff30;
-}
-.reader-settings button:active,
-.reader-settings summary:active,
-.canvas-navigation button:active {
-  scale: 0.94;
-}
-.canvas-navigation button:hover {
-  background: color-mix(in srgb, var(--ink) 9%, transparent);
-}
-.reader-settings [aria-disabled="true"] {
-  opacity: 0.4;
-  cursor: default;
-}
-.reader-settings .icon-select > .dropdown-panel {
-  top: auto;
-  bottom: calc(100% + 16px);
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-  width: 160px;
-  border-radius: 18px;
-  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  box-shadow:
-    0 12px 40px #0002,
-    inset 0 1px 0 #ffffff60;
-}
-.reader-settings .icon-select:first-child > .dropdown-panel {
-  left: 0;
-  transform: none;
-}
-@supports (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .reader-settings,
-  .canvas-navigation {
-    background:
-      linear-gradient(135deg, #ffffff26, #ffffff04),
-      color-mix(in srgb, var(--paper) 72%, transparent);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
+@media (hover: hover) {
+  .reader-settings button:not(:disabled):hover,
+  .reader-settings summary:not([aria-disabled="true"]):hover {
+    background: var(--reader-hover);
   }
 }
-.reader-settings .dropdown-panel {
-  background: linear-gradient(135deg, #ffffff1f, #ffffff00), var(--paper);
-  box-shadow:
-    0 12px 40px #0002,
-    inset 0 1px 0 #ffffff80,
-    inset 0 -1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  transform-origin: bottom center;
+.reader-settings .icon-select[open] > summary,
+.reader-settings .dropdown-options button[aria-pressed="true"],
+.reader-settings button[aria-current="location"] {
+  background: var(--reader-selected);
+  color: var(--ink);
 }
-.reader-settings details[open] > .dropdown-panel {
-  animation: reader-glass-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+@media (hover: hover) {
+  .reader-settings .dropdown-options button[aria-pressed="true"]:hover,
+  .reader-settings button[aria-current="location"]:hover {
+    background: var(--reader-pressed);
+  }
 }
-.reader-settings .dropdown-options button {
-  border-radius: 12px;
-  transition:
-    background 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    scale 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+.reader-settings button:not(:disabled):active,
+.reader-settings summary:not([aria-disabled="true"]):active {
+  background: var(--reader-pressed);
+  scale: 0.97;
 }
-.reader-settings details[open] > .dropdown-options > button {
-  animation: reader-glass-in 180ms ease;
+.reader-settings button:focus-visible,
+.reader-settings summary:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
 }
-.reader-settings .dropdown-options button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--green) 12%, var(--paper));
-  box-shadow: inset 0 1px 0 #ffffff50;
+.reader-settings :is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.4;
+  cursor: default;
 }
 .reader-settings > .dropdown {
   position: static;
@@ -2047,36 +2014,127 @@ small {
 .reader-settings > button {
   flex-shrink: 0;
 }
+.reader-settings .dropdown-panel {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 28px #0002;
+  transform-origin: bottom center;
+  font:
+    13px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+.reader-settings > .icon-select > .dropdown-panel {
+  top: auto;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: 180px;
+  border-radius: 18px;
+}
+.reader-settings details[open] > .dropdown-panel {
+  animation: reader-glass-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reader-settings .dropdown-options button {
+  border-radius: 10px;
+  min-height: 40px;
+}
 .reader-settings .reader-sections > .dropdown-panel {
-  width: min(320px, calc(100vw - 48px));
+  width: min(360px, calc(100vw - 56px));
+  padding: 8px;
   text-align: left;
+  max-height: min(480px, 60dvh);
 }
 .reader-section-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
 }
-.reader-section-navigation label {
+.reader-section-navigation button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+.reader-section-status {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
   white-space: nowrap;
 }
-.reader-section-navigation input {
-  width: 54px;
-  padding: 6px;
-  text-align: center;
-}
 .reader-settings .chapter-list {
+  display: grid;
+  gap: 3px;
   border: 0;
   box-shadow: none;
+  background: transparent;
   max-height: none;
 }
 .reader-settings .chapter-list button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
   width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.4;
   text-align: left;
 }
-.reader-settings .typography-options .select-dropdown {
-  position: relative;
+.reader-section-number {
+  min-width: 24px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.reader-settings .chapter-list button > svg {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+}
+.reader-settings .reader-typography > .dropdown-panel {
+  width: min(300px, calc(100vw - 56px));
+  max-height: min(480px, 65dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+.typography-options > div {
+  display: grid;
+  gap: 6px;
+}
+.reader-settings .typography-options .select-dropdown > summary {
+  border-radius: 10px;
+  background: var(--reader-hover);
+}
+.reader-settings .typography-options .select-dropdown[open] > summary {
+  background: var(--reader-selected);
+}
+.reader-settings .typography-options .dropdown-panel {
+  position: static;
+  transform: none;
+  width: 100%;
+  min-width: 0;
+  max-height: 180px;
+  margin-top: 6px;
+  border-radius: 10px;
+  box-shadow: none;
+  transform-origin: top center;
 }
 @media (max-width: 600px) {
   .reader-settings.canvas-navigation {
@@ -2095,42 +2153,6 @@ small {
   .reader-settings > .dropdown {
     height: 36px;
   }
-}
-.reader-settings .reader-typography > .dropdown-panel {
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-  width: min(300px, calc(100vw - 32px));
-  max-height: min(460px, 65dvh);
-  overflow: visible;
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-  font-size: 13px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-.typography-options > div {
-  display: grid;
-  gap: 6px;
-}
-.reader-settings .typography-options .select-dropdown > summary {
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
-}
-.reader-settings .typography-options .dropdown-panel {
-  position: absolute;
-  top: auto;
-  bottom: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  transform: none;
-  width: 100%;
-  min-width: 0;
-  max-height: 180px;
-  margin-top: 6px;
-  border-radius: 12px;
-  box-shadow: inset 0 1px 4px #0001;
-  transform-origin: top center;
 }
 @keyframes reader-page-in {
   from {
@@ -2156,7 +2178,7 @@ small {
   .reader-viewport,
   .reader-settings,
   .reader-settings *,
-  .canvas-navigation button {
+  .canvas-navigation > button {
     animation: none !important;
     transition: none !important;
   }
@@ -3173,4 +3195,15 @@ progress {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+.reader-toolbar .book-view-picker > summary {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.reader-toolbar .reader-back {
+  align-self: center;
+  white-space: nowrap;
+  margin-right: 8px;
 }

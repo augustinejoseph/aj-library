@@ -24,7 +24,7 @@ The client reads pathname/search through Next's navigation hooks. Internal navig
 
 ## Fullscreen, typography and offline fonts
 
-`BookView` owns reading appearance and native fullscreen requests. It listens for fullscreen exit to restore controls, and releases fullscreen when leaving the book or tab. `ReaderCanvas` owns tap zones, swipe handling and smooth page turns. Its bottom pill stays visible in both modes, with sections first, followed by page navigation, appearance settings and fullscreen. Dropdowns float above the fixed-height pill; nested typography menus also leave their parent height unchanged. Reduced-motion preferences disable scrolling and entrance animations. Native fullscreen requests ask to hide navigation UI; unsupported or rejected requests retain the CSS immersive view. Device-bar behavior remains browser-dependent.
+`BookView` owns reading appearance and native fullscreen requests. It listens for fullscreen exit to restore controls, and releases fullscreen when leaving the book or tab. `ReaderCanvas` owns tap zones, swipe handling and smooth page turns. Its bottom pill stays visible in both modes, with sections first, followed by page navigation, appearance settings and fullscreen. Dropdowns float above the fixed-height pill; nested typography menus expand inside the scrollable typography card without changing pill height. Reduced-motion preferences disable scrolling and entrance animations. Native fullscreen requests ask to hide navigation UI; unsupported or rejected requests retain the CSS immersive view. Device-bar behavior remains browser-dependent.
 
 Font, text color, size and spacing choices live in book-view React state. Appearance changes affect DOM text and pagination; they are not synchronized reading preferences or persisted across reloads. Theme changes reuse the existing app-wide theme picker behavior. PDF pages retain fixed typography.
 
@@ -33,3 +33,5 @@ Font files and their SIL Open Font License notices live under `public/fonts/`. C
 ## R2 object names
 
 New uploads use `books/<uuid>/<sanitized title>.<format>` instead of `original.<format>`. The initial title comes from the uploaded filename without its extension. Slashes and control characters are replaced, whitespace is trimmed, and an empty storage filename falls back to `Book`. Reads, duplicate uploads and processing continue to use the database's stored object key. Existing objects are not renamed, and later metadata edits do not rename the object.
+
+Reader surfaces use scoped ink/paper mixes for hover, selected and pressed states across all four themes. Page-navigation sizing only targets direct pill buttons, so popup rows retain full width and readable heights. The sections disclosure lists every numbered source section, marks the current location and scrolls to it through the shared Dropdown onOpen callback. Desktop/tablet back navigation is rendered inside the same toolbar as the borderless book-view picker.

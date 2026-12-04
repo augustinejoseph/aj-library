@@ -457,7 +457,7 @@ export function BookView({
     <section
       className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
     >
-      {!mobile && (
+      {!mobile && book.status !== "ready" && (
         <AppLink className="reader-back" href={backHref}>
           <ChevronLeft size={17} />
           Back to library
@@ -575,6 +575,12 @@ export function BookView({
       ) : (
         <>
           <div className="reader-toolbar">
+            {!mobile && (
+              <AppLink className="reader-back" href={backHref}>
+                <ChevronLeft size={17} />
+                Back to library
+              </AppLink>
+            )}
             <SelectDropdown
               className="book-view-picker"
               label="Book view"
@@ -641,6 +647,19 @@ export function BookView({
                       <Dropdown
                         className="icon-select reader-sections"
                         label="Contents"
+                        onOpen={(menu) => {
+                          const panel = menu.querySelector(
+                            ".reader-section-options",
+                          );
+                          const current = menu.querySelector<HTMLElement>(
+                            '[aria-current="location"]',
+                          );
+                          if (panel && current)
+                            panel.scrollTop = Math.max(
+                              0,
+                              current.offsetTop - panel.clientHeight / 2,
+                            );
+                        }}
                         summary={<Menu size={20} />}
                       >
                         <div className="dropdown-panel reader-section-options">
@@ -652,25 +671,10 @@ export function BookView({
                             >
                               <ChevronLeft size={18} />
                             </button>
-                            <label>
-                              Section{" "}
-                              <input
-                                aria-label="Section number"
-                                type="number"
-                                min={1}
-                                max={source?.sections.length || 1}
-                                value={page + 1}
-                                onChange={(e) => {
-                                  const n = Number(e.target.value);
-                                  if (
-                                    n >= 1 &&
-                                    n <= (source?.sections.length || 1)
-                                  )
-                                    void work(() => navigate(n - 1));
-                                }}
-                              />{" "}
-                              / {source?.sections.length || "…"}
-                            </label>
+                            <span className="reader-section-status">
+                              Section {page + 1} of{" "}
+                              {source?.sections.length || 1}
+                            </span>
                             <button
                               aria-label="Next section"
                               disabled={
@@ -684,31 +688,31 @@ export function BookView({
                             </button>
                           </div>
                           <div className="chapter-list">
-                            {source?.sections
-                              .filter(
-                                (s, i, a) =>
-                                  i === 0 || s.chapter !== a[i - 1].chapter,
-                              )
-                              .map((s) => (
-                                <button
-                                  key={s.id}
-                                  className={
-                                    section?.chapter === s.chapter
-                                      ? "active"
-                                      : ""
-                                  }
-                                  onClick={(e) => {
-                                    const menu =
-                                      e.currentTarget.closest("details");
-                                    if (menu) menu.open = false;
-                                    void work(() =>
-                                      navigate(source.sections.indexOf(s)),
-                                    );
-                                  }}
-                                >
-                                  {s.chapter}
-                                </button>
-                              ))}
+                            {source?.sections.map((s, index) => (
+                              <button
+                                key={s.id}
+                                aria-current={
+                                  section?.id === s.id ? "location" : undefined
+                                }
+                                disabled={busy}
+                                onClick={(e) => {
+                                  const menu =
+                                    e.currentTarget.closest("details");
+                                  if (menu) menu.open = false;
+                                  void work(() =>
+                                    navigate(source.sections.indexOf(s)),
+                                  );
+                                }}
+                              >
+                                <span className="reader-section-number">
+                                  {index + 1}
+                                </span>
+                                <span>
+                                  {s.chapter || `Section ${index + 1}`}
+                                </span>
+                                {section?.id === s.id && <Check size={16} />}
+                              </button>
+                            ))}
                           </div>
                         </div>
                       </Dropdown>

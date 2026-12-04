@@ -8,12 +8,14 @@ export function Dropdown({
   className = "",
   label,
   disabled = false,
+  onOpen,
 }: {
   summary: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   label?: string;
   disabled?: boolean;
+  onOpen?: (menu: HTMLDetailsElement) => void;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
@@ -44,7 +46,10 @@ export function Dropdown({
   return (
     <details
       ref={ref}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+        if (event.currentTarget.open) onOpen?.(event.currentTarget);
+      }}
       className={`dropdown ${className}`}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
