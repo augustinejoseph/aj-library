@@ -2385,6 +2385,7 @@ a.wordmark {
   gap: 10px;
   margin-top: 20px;
 }
+.sidebar .header-actions > .sidebar-setting,
 .sidebar .header-actions > .install-app,
 .sidebar .header-actions > .add-book {
   width: 100%;
@@ -2394,9 +2395,6 @@ a.wordmark {
   padding: 10px 12px;
   justify-content: flex-start;
   font-size: 13px;
-}
-.sidebar .header-actions > .add-book {
-  grid-row: 1;
 }
 .sidebar .app-menu-items {
   margin-top: 6px;
@@ -2717,4 +2715,20 @@ a.wordmark {
 .theme-setting {
   display: grid;
   gap: 7px;
+}
+
+.sidebar-bottom .header-actions {
+  margin: 0;
+}
+.owner small {
+  flex: 1;
+  min-width: 0;
+}
+.owner button {
+  flex-shrink: 0;
+  min-width: 36px;
+  min-height: 36px;
+}
+.sidebar .book-actions:has(#book-menu-actions:empty) {
+  display: none;
 }

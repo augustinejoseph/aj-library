@@ -394,32 +394,12 @@ export function LibraryApp() {
       const order = a.createdAt.localeCompare(b.createdAt);
       return sort === "oldest" ? order : -order;
     });
-  const menuActions = (
-    <div
-      className="app-menu-items"
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest("button")) {
-          const menu = e.currentTarget.closest("details");
-          if (menu) {
-            menu.open = false;
-            menu.querySelector("summary")?.focus();
-          }
-        }
-      }}
-    >
-      <div id="book-menu-actions" ref={setBookMenuTarget} />
-      <button onClick={openSettings}>
+  const sidebarControls = (
+    <div className="header-actions">
+      <button className="sidebar-setting" onClick={openSettings}>
         <Settings size={16} />
         Settings
       </button>
-      <button onClick={logout}>
-        <LogOut size={16} />
-        Sign out and clear offline data
-      </button>
-    </div>
-  );
-  const sidebarControls = (
-    <div className="header-actions">
       <InstallApp showLabel />
       <button
         className="primary add-book"
@@ -429,7 +409,6 @@ export function LibraryApp() {
         <Plus size={18} />
         {busy ? "Adding book…" : "Add a book"}
       </button>
-      {menuActions}
     </div>
   );
   if (session === "loading")
@@ -480,7 +459,6 @@ export function LibraryApp() {
         >
           <PanelLeftClose size={20} />
         </button>
-        {sidebarControls}
         <nav>
           <button
             className={!selected && filter === "all" ? "active" : ""}
@@ -529,10 +507,22 @@ export function LibraryApp() {
             </nav>
           </>
         )}
+        <div className="app-menu-items book-actions">
+          <div id="book-menu-actions" ref={setBookMenuTarget} />
+        </div>
         <div className="sidebar-bottom">
+          {sidebarControls}
           <div className="owner">
             <span>{(name || email)[0]?.toUpperCase()}</span>
             <small>{name || email.split("@")[0]}</small>
+            <button
+              className="icon-button"
+              aria-label="Sign out and clear offline data"
+              title="Sign out and clear offline data"
+              onClick={logout}
+            >
+              <LogOut size={17} />
+            </button>
           </div>
         </div>
       </aside>

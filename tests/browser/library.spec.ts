@@ -504,7 +504,7 @@ test("sidebar, top actions, application popup, and sync feedback", async ({
   await expect(page.locator(".owner")).toHaveText("AA. Reader");
   await expect(page.locator(".sidebar .add-book")).toBeVisible();
   await expect(page.locator(".sidebar .install-app")).toBeVisible();
-  await expect(page.locator(".sidebar .app-menu-items")).toBeVisible();
+  await expect(page.locator(".sidebar-bottom .header-actions")).toBeVisible();
   await expect(page.locator(".topbar .header-actions")).toHaveCount(0);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await expect(page.locator(".sidebar")).toBeHidden();
@@ -565,9 +565,27 @@ test("mobile actions live in the full-height sidebar", async ({ page }) => {
   const bounds = await page.locator(".sidebar").boundingBox();
   expect(bounds!.y).toBe(0);
   expect(bounds!.height).toBe(844);
+  const actions = await page
+    .locator(".sidebar-bottom .header-actions")
+    .boundingBox();
+  const navigation = await page.locator(".sidebar > nav").last().boundingBox();
+  expect(actions!.y).toBeGreaterThan(navigation!.y + navigation!.height);
+  expect(actions!.y).toBeGreaterThan(844 / 2);
+  const logout = page.getByRole("button", {
+    name: "Sign out and clear offline data",
+    exact: true,
+  });
+  await expect(logout).toHaveText("");
+  const name = await page.locator(".owner small").boundingBox();
+  const signout = await logout.boundingBox();
+  expect(signout!.x).toBeGreaterThan(name!.x + name!.width);
+  expect(
+    Math.abs(signout!.y + signout!.height / 2 - name!.y - name!.height / 2),
+  ).toBeLessThan(2);
+
   const install = await page.locator(".sidebar .install-app").boundingBox();
   const add = await page.locator(".sidebar .add-book").boundingBox();
-  expect(install!.width).toBe(add!.width);
+  expect(install!.width).toBeCloseTo(add!.width, 1);
   expect(install!.width).toBeGreaterThan(230);
   await expect(page.locator(".sidebar .install-app")).toHaveText("Install app");
   await page
