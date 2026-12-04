@@ -65,10 +65,12 @@ export function ReaderCanvas({
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     element.addEventListener("load", measure, true);
+    document.fonts.addEventListener("loadingdone", measure);
     measure();
     return () => {
       observer.disconnect();
       element.removeEventListener("load", measure, true);
+      document.fonts.removeEventListener("loadingdone", measure);
     };
   }, [children, location, fromEnd]);
 
@@ -117,7 +119,9 @@ export function ReaderCanvas({
       }}
       onKeyDown={(e) => {
         if (
-          (e.target as HTMLElement).closest("button, input, select, textarea")
+          (e.target as HTMLElement).closest(
+            "button, input, select, textarea, summary",
+          )
         )
           return;
         if (

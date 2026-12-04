@@ -6,13 +6,13 @@ The existing Next.js App Router application remains in place. The root layout su
 
 The install component owns browser installation events and its manual-instructions dialog. Moving it from the root layout into the library places it beside upload without introducing cross-component event plumbing.
 
-Disclosure elements implement styled choices, chapter contents and the header action menu. The existing reader continues to render extracted EPUB text and original PDF pages with passage annotations. No schema, extraction pipeline, server API or dependency changes are required.
+Disclosure elements implement styled choices, chapter contents and the header action menu. The existing reader continues to render extracted EPUB text and original PDF pages with passage annotations. The reader refinements require no schema, extraction pipeline or dependency changes. New-upload object naming is handled in the existing library API.
 
 ## Fixed reader canvas
 
-`components/reader-canvas.tsx` owns viewport measurement, CSS-column pagination, page turning and local device page restoration. ResizeObserver recalculates the rendered page count when the canvas changes. The book component continues to own source-section navigation and synchronized progress. Within-section page positions are device-local; source-section progress uses the existing sync model.
+`components/reader-canvas.tsx` owns viewport measurement, CSS-column pagination, page turning and local device page restoration. ResizeObserver recalculates the rendered page count when the canvas changes; font-loading completion also triggers measurement. The book component continues to own source-section navigation and synchronized progress. Within-section page positions are device-local; source-section progress uses the existing sync model.
 
-Book actions render into the header menu through a React portal, preserving their existing download, edit and mutation handlers. Reader immersive mode expands the book surface to the viewport; tapping text or the footer control restores navigation. The content remains DOM text for selection and annotation.
+Book actions render into the header menu through a React portal, preserving their existing download, edit and mutation handlers. Reader immersive mode expands the book surface to the viewport. A center double tap toggles fullscreen, while a single center tap in fullscreen toggles the settings pill. Side taps, swipes, wheel gestures and keyboard controls share page turning. Section changes update the reader immediately while progress saves, so synchronization does not block continued navigation. The content remains DOM text for selection and annotation.
 
 ## Routing and shared dropdowns
 
@@ -21,3 +21,15 @@ Book actions render into the header menu through a React portal, preserving thei
 The client reads pathname/search through Next's navigation hooks. Internal navigation uses the native History API, which the installed Next version integrates with these hooks. This keeps transitions usable without network requests, including offline. `AppLink` keeps a real href and normal modified-click/new-tab behavior. The service worker's existing navigation fallback serves the offline shell for direct book URLs.
 
 `components/dropdown.tsx` provides the shared disclosure and choice list used for category, provider, model, text size, contents, and header actions. It dismisses on outside pointer interaction, focus leaving the menu, or Escape. Selection lists retain ordinary buttons and native disclosure keyboard semantics.
+
+## Fullscreen, typography and offline fonts
+
+`BookView` owns reading appearance and native fullscreen requests. It listens for fullscreen exit to restore controls, and releases fullscreen when leaving the book or tab. `ReaderCanvas` owns tap zones, swipe handling and pill visibility. Native fullscreen requests ask to hide navigation UI; unsupported or rejected requests retain the CSS immersive view. Device-bar behavior remains browser-dependent.
+
+Font, text color, size and spacing choices live in book-view React state. Appearance changes affect DOM text and pagination; they are not synchronized reading preferences or persisted across reloads. Theme changes reuse the existing app-wide theme picker behavior. PDF pages retain fixed typography.
+
+Font files and their SIL Open Font License notices live under `public/fonts/`. CSS defines local font faces for Literata, Libre Baskerville and OpenDyslexic. `public/sw.js` precaches all three font files with the shell in `aj-library-shell-v4`, making font selection available after an offline reload. Font downloads do not depend on a third-party service at runtime.
+
+## R2 object names
+
+New uploads use `books/<uuid>/<sanitized title>.<format>` instead of `original.<format>`. The initial title comes from the uploaded filename without its extension. Slashes and control characters are replaced, whitespace is trimmed, and an empty storage filename falls back to `Book`. Reads, duplicate uploads and processing continue to use the database's stored object key. Existing objects are not renamed, and later metadata edits do not rename the object.

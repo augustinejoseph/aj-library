@@ -161,6 +161,18 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   await context.setOffline(true);
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/books/${id}/read`));
+  expect(
+    await page.evaluate(async () => {
+      return Promise.all(
+        ["Literata", "Libre Baskerville", "OpenDyslexic"].map(async (font) => {
+          const faces = await document.fonts.load(`19px "${font}"`);
+          return (
+            faces.length > 0 && faces.every((face) => face.status === "loaded")
+          );
+        }),
+      );
+    }),
+  ).toEqual([true, true, true]);
   await expect(
     page.getByText(
       "Practice strengthens recall. Take breaks to make learning sustainable.",
@@ -839,18 +851,47 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
   await settings
     .getByRole("button", { name: "Typography", exact: true })
     .click();
-  await settings
-    .getByRole("combobox", { name: "Reading font", exact: true })
-    .selectOption("-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif");
-  await settings
-    .getByRole("combobox", { name: "Line spacing", exact: true })
-    .selectOption("1.8");
-  await settings
-    .getByRole("combobox", { name: "Paragraph spacing", exact: true })
-    .selectOption("1.2");
-  await settings
-    .getByRole("combobox", { name: "Letter spacing", exact: true })
-    .selectOption("0.025");
+  for (const font of ["Literata", "Libre Baskerville", "OpenDyslexic"]) {
+    await settings
+      .getByRole("button", { name: "Reading font", exact: true })
+      .click();
+    await settings.getByRole("button", { name: font, exact: true }).click();
+    expect(
+      await page.evaluate(async (font) => {
+        const loaded = await document.fonts.load(`19px "${font}"`);
+        return (
+          loaded.length > 0 && loaded.every((face) => face.status === "loaded")
+        );
+      }, font),
+    ).toBe(true);
+  }
+  for (const [label, option] of [
+    ["Reading font", "System sans"],
+    ["Line spacing", "Relaxed"],
+    ["Paragraph spacing", "Large"],
+    ["Letter spacing", "Wide"],
+  ]) {
+    await settings.getByRole("button", { name: label, exact: true }).click();
+    await settings
+      .locator(".typography-options")
+      .getByRole("button", { name: option, exact: true })
+      .click();
+  }
+  await expect(settings.locator("select")).toHaveCount(0);
+  const spacingControl = settings.getByRole("button", {
+    name: "Line spacing",
+    exact: true,
+  });
+  await spacingControl.focus();
+  await page.keyboard.press("Space");
+  await expect(spacingControl).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(spacingControl).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".passage p").first()).toHaveCSS("hyphens", "none");
+  await expect(page.locator(".passage p").first()).toHaveCSS(
+    "overflow-wrap",
+    "normal",
+  );
   await expect(page.locator(".reflow")).toHaveCSS("line-height", "34.2px");
   await expect(page.locator(".passage p").first()).toHaveCSS(
     "white-space",
@@ -862,14 +903,30 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
   const panelBounds = (await panel.boundingBox())!;
   expect(panelBounds.x).toBeGreaterThanOrEqual(0);
   expect(panelBounds.x + panelBounds.width).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: "/tmp/aj-library-typography-options.png" });
+  await page.screenshot({
+    path: "/tmp/aj-library-typography-options.png",
+    animations: "disabled",
+  });
+  await settings
+    .getByRole("button", { name: "Reading font", exact: true })
+    .click();
+  await page.screenshot({
+    path: "/tmp/aj-library-font-options.png",
+    animations: "disabled",
+  });
+  await settings
+    .getByRole("button", { name: "Reading font", exact: true })
+    .click();
   await settings
     .getByRole("button", { name: "Typography", exact: true })
     .click();
   await settings
     .getByRole("button", { name: "Hide reading settings", exact: true })
     .click();
-  await page.screenshot({ path: "/tmp/aj-library-reflow.png" });
+  await page.screenshot({
+    path: "/tmp/aj-library-reflow.png",
+    animations: "disabled",
+  });
   await viewport.dblclick();
   await expect(page.locator(".book-detail")).not.toHaveClass(
     /reader-immersive/,

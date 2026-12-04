@@ -774,65 +774,83 @@ export function BookView({
                           summary={<SlidersHorizontal size={20} />}
                         >
                           <div className="dropdown-panel typography-options">
-                            <label>
-                              Reading font
-                              <select
+                            <div>
+                              <span>Reading font</span>
+                              <SelectDropdown
+                                label="Reading font"
                                 value={readingFont}
-                                onChange={(event) =>
-                                  setReadingFont(event.target.value)
-                                }
-                              >
-                                <option value="Georgia, serif">Georgia</option>
-                                <option value="Palatino, 'Palatino Linotype', 'Book Antiqua', serif">
-                                  Palatino
-                                </option>
-                                <option value="ui-serif, serif">
-                                  System serif
-                                </option>
-                                <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
-                                  System sans
-                                </option>
-                              </select>
-                            </label>
-                            <label>
-                              Line spacing
-                              <select
+                                onChange={setReadingFont}
+                                options={[
+                                  {
+                                    value: "Literata, Georgia, serif",
+                                    label: "Literata",
+                                  },
+                                  {
+                                    value:
+                                      "'Libre Baskerville', Georgia, serif",
+                                    label: "Libre Baskerville",
+                                  },
+                                  {
+                                    value: "OpenDyslexic, sans-serif",
+                                    label: "OpenDyslexic",
+                                  },
+                                  { value: "Georgia, serif", label: "Georgia" },
+                                  {
+                                    value:
+                                      "Palatino, 'Palatino Linotype', 'Book Antiqua', serif",
+                                    label: "Palatino",
+                                  },
+                                  {
+                                    value: "ui-serif, serif",
+                                    label: "System serif",
+                                  },
+                                  {
+                                    value:
+                                      "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                                    label: "System sans",
+                                  },
+                                ]}
+                              />
+                            </div>
+                            <div>
+                              <span>Line spacing</span>
+                              <SelectDropdown
+                                label="Line spacing"
                                 value={lineSpacing}
-                                onChange={(event) =>
-                                  setLineSpacing(event.target.value)
-                                }
-                              >
-                                <option value="1.4">Compact</option>
-                                <option value="1.6">Comfortable</option>
-                                <option value="1.8">Relaxed</option>
-                              </select>
-                            </label>
-                            <label>
-                              Paragraph spacing
-                              <select
+                                onChange={setLineSpacing}
+                                options={[
+                                  { value: "1.4", label: "Compact" },
+                                  { value: "1.6", label: "Comfortable" },
+                                  { value: "1.8", label: "Relaxed" },
+                                ]}
+                              />
+                            </div>
+                            <div>
+                              <span>Paragraph spacing</span>
+                              <SelectDropdown
+                                label="Paragraph spacing"
                                 value={paragraphSpacing}
-                                onChange={(event) =>
-                                  setParagraphSpacing(event.target.value)
-                                }
-                              >
-                                <option value="0.4">Small</option>
-                                <option value="0.8">Medium</option>
-                                <option value="1.2">Large</option>
-                              </select>
-                            </label>
-                            <label>
-                              Letter spacing
-                              <select
+                                onChange={setParagraphSpacing}
+                                options={[
+                                  { value: "0.4", label: "Small" },
+                                  { value: "0.8", label: "Medium" },
+                                  { value: "1.2", label: "Large" },
+                                ]}
+                              />
+                            </div>
+                            <div>
+                              <span>Letter spacing</span>
+                              <SelectDropdown
+                                label="Letter spacing"
                                 value={letterSpacing}
-                                onChange={(event) =>
-                                  setLetterSpacing(event.target.value)
-                                }
-                              >
-                                <option value="0">Normal</option>
-                                <option value="0.025">Wide</option>
-                                <option value="0.05">Wider</option>
-                              </select>
-                            </label>
+                                onChange={setLetterSpacing}
+                                options={[
+                                  { value: "0", label: "Normal" },
+                                  { value: "0.025", label: "Wide" },
+                                  { value: "0.05", label: "Wider" },
+                                ]}
+                              />
+                            </div>
                           </div>
                         </Dropdown>
                       </>

@@ -1,3 +1,20 @@
+@font-face {
+  font-family: Literata;
+  src: url("/fonts/literata/Literata.ttf") format("truetype");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Libre Baskerville";
+  src: url("/fonts/librebaskerville/LibreBaskerville.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: OpenDyslexic;
+  src: url("/fonts/opendyslexic/OpenDyslexic.woff2") format("woff2");
+  font-display: swap;
+}
 :root {
   --bg: #f6f7f8;
   --paper: #fff;
@@ -1825,6 +1842,7 @@ small {
   background: none;
 }
 .reader-pages .reflow h2 {
+  font-family: inherit;
   font-size: 1.45em;
   line-height: 1.3;
   margin-bottom: 18px;
@@ -1837,8 +1855,9 @@ small {
 }
 .reader-pages .passage p {
   white-space: normal;
-  overflow-wrap: break-word;
-  hyphens: auto;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
   margin: 0;
   orphans: 2;
   widows: 2;
@@ -1856,7 +1875,17 @@ small {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  height: 42px;
+  height: 48px;
+  width: max-content;
+  max-width: 100%;
+  margin: 8px auto;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow:
+    0 4px 20px #0001,
+    inset 0 1px 0 #ffffff80;
   flex-shrink: 0;
   font-size: 11px;
   color: var(--muted);
@@ -1868,6 +1897,10 @@ small {
   padding: 0;
   border: 0;
   background: none;
+  border-radius: 50%;
+  transition:
+    background 150ms ease,
+    scale 150ms ease;
 }
 .reader-immersive {
   position: fixed;
@@ -1908,6 +1941,7 @@ small {
     0 2px 8px #0001,
     inset 0 1px 0 #ffffff80,
     inset 0 -1px 0 #ffffff18;
+  animation: reader-glass-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .reader-settings > button,
 .reader-settings > .dropdown.icon-select > summary {
@@ -1922,7 +1956,8 @@ small {
   color: var(--ink);
   transition:
     background 150ms ease,
-    box-shadow 150ms ease;
+    box-shadow 150ms ease,
+    scale 150ms ease;
 }
 .reader-settings svg {
   width: 20px;
@@ -1934,6 +1969,14 @@ small {
 .reader-settings .icon-select[open] > summary {
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   box-shadow: inset 0 1px 0 #ffffff30;
+}
+.reader-settings button:active,
+.reader-settings summary:active,
+.canvas-navigation button:active {
+  scale: 0.94;
+}
+.canvas-navigation button:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 .reader-settings [aria-disabled="true"] {
   opacity: 0.4;
@@ -1959,7 +2002,8 @@ small {
 @supports (
   (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
 ) {
-  .reader-settings {
+  .reader-settings,
+  .canvas-navigation {
     background:
       linear-gradient(135deg, #ffffff26, #ffffff04),
       color-mix(in srgb, var(--paper) 72%, transparent);
@@ -1968,9 +2012,30 @@ small {
   }
 }
 .reader-settings .dropdown-panel {
-  background: var(--paper);
+  background: linear-gradient(135deg, #ffffff1f, #ffffff00), var(--paper);
+  box-shadow:
+    0 12px 40px #0002,
+    inset 0 1px 0 #ffffff80,
+    inset 0 -1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  transform-origin: bottom center;
+}
+.reader-settings details[open] > .dropdown-panel {
+  animation: reader-glass-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reader-settings .dropdown-options button {
+  border-radius: 12px;
+  transition:
+    background 150ms ease,
+    scale 150ms ease;
+}
+.reader-settings details[open] > .dropdown-options > button {
+  animation: reader-glass-in 180ms ease;
+}
+.reader-settings .dropdown-options button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--green) 12%, var(--paper));
+  box-shadow: inset 0 1px 0 #ffffff50;
 }
 .reader-settings .reader-typography {
   position: static;
@@ -1987,15 +2052,52 @@ small {
   font-size: 13px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
-.reader-settings .typography-options select {
-  min-height: 40px;
+.typography-options > div {
+  display: grid;
+  gap: 6px;
+}
+.reader-settings .typography-options .select-dropdown > summary {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+}
+.reader-settings .typography-options .dropdown-panel {
+  position: static;
+  transform: none;
+  width: 100%;
+  min-width: 0;
+  max-height: 180px;
+  margin-top: 6px;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 4px #0001;
+  transform-origin: top center;
+}
+@keyframes reader-glass-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-settings,
+  .reader-settings *,
+  .canvas-navigation button {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 .reader-canvas:focus:not(:focus-visible) {
   outline: none;
 }
 @media (prefers-reduced-transparency: reduce) {
   .reader-settings,
-  .reader-settings .dropdown-panel {
+  .reader-settings .dropdown-panel,
+  .canvas-navigation {
     background: var(--paper);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

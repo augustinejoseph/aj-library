@@ -3,15 +3,15 @@
 | File                            | Responsibility                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `components/library-app.tsx`    | Library filters, category dropdown, install/upload header, breadcrumbs and periodic library/processing work |
-| `components/book-view.tsx`      | Book actions, contents menu, reader controls, progress, annotations and AI history polling                  |
+| `components/book-view.tsx`      | Book actions, contents, native fullscreen lifecycle, reading appearance, progress and annotations           |
 | `components/install-app.tsx`    | Icon installation action, install detection, remembered installation and manual instructions                |
-| `app/globals.css`               | Shared visual system and compact phone layouts                                                              |
+| `app/globals.css`               | Shared visual system, no-hyphen text flow, local font faces, liquid glass and responsive layouts            |
 | `app/layout.tsx`                | App metadata and global CSS entry point                                                                     |
 | `lib/offline.ts`                | Existing cache, local-first mutation and sync infrastructure                                                |
-| `tests/browser/library.spec.ts` | Library, offline flows, mobile reader and refresh cadence regression checks                                 |
+| `tests/browser/library.spec.ts` | Library/offline flows, gestures, typography/font loading, mobile reader and refresh cadence checks          |
 | `tests/browser/pwa.spec.ts`     | PWA assets, manual/native installation, persistent hiding and standalone behavior                           |
 
-`components/reader-canvas.tsx`: fixed reading surface, measured pages, wheel/swipe/keyboard navigation, device-local page position and tap-to-toggle controls.
+`components/reader-canvas.tsx`: fixed reading surface, resize/font-aware pagination, side taps and swipes across sections, center double-tap fullscreen toggling, settings-pill visibility and device-local page position.
 
 | File                                           | Responsibility                                                         |
 | ---------------------------------------------- | ---------------------------------------------------------------------- |
@@ -21,3 +21,11 @@
 | `app/(library)/layout.tsx`                     | Persistent shell with a Suspense boundary for URL hooks                |
 | `app/(library)/books/[bookId]/[view]/page.tsx` | Server-backed deep links and canonical view handling                   |
 | `app/(library)/settings/page.tsx`              | Reloadable settings URL                                                |
+
+| File                                 | Responsibility                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `public/sw.js`                       | Offline shell cache v4, including bundled reader fonts                                               |
+| `public/fonts/`                      | Literata, Libre Baskerville and OpenDyslexic assets with license notices and source attribution      |
+| `components/theme-picker.tsx`        | Existing app-wide white, paper, dark and AMOLED theme choices                                        |
+| `app/api/library/[...path]/route.ts` | Upload validation and title-based R2 object filenames; stored-key compatibility for existing uploads |
+| `tests/integration.test.ts`          | Database-dependent upload naming and duplicate/finalization coverage                                 |
