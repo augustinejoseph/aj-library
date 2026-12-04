@@ -24,6 +24,13 @@ async function chooseView(page: import("@playwright/test").Page, name: string) {
   await page.getByRole("button", { name: "Book view", exact: true }).click();
   await page.getByRole("button", { name, exact: true }).click();
 }
+async function showReaderPill(page: import("@playwright/test").Page) {
+  if (
+    (await page.locator(".reader-settings").getAttribute("data-hidden")) ===
+    "true"
+  )
+    await page.locator(".reader-viewport").click();
+}
 const id = "11111111-1111-4111-8111-111111111111",
   version = "22222222-2222-4222-8222-222222222222";
 const source = {
@@ -368,7 +375,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await expect(
     page.getByRole("link", { name: "Back to library", exact: true }),
   ).toBeHidden();
-  await page.locator(".reader-viewport").click();
+  await showReaderPill(page);
   await page
     .getByRole("button", { name: "Exit fullscreen", exact: true })
     .click();
@@ -788,7 +795,7 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
     );
     await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   }
-  await viewport.click();
+  await showReaderPill(page);
   const settings = page.getByRole("group", {
     name: "Reading controls",
   });
@@ -849,7 +856,7 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
   await expect
     .poll(() => page.evaluate(() => !!document.fullscreenElement))
     .toBe(true);
-  await viewport.click();
+  await showReaderPill(page);
   await settings
     .getByRole("button", { name: "Typography", exact: true })
     .click();
@@ -982,7 +989,7 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".reader-canvas")).toHaveCSS("width", "1000px");
   await page.setViewportSize({ width: 834, height: 1194 });
-  await page.locator(".reader-viewport").click();
+  await showReaderPill(page);
   await page
     .getByRole("button", { name: "Exit fullscreen", exact: true })
     .click();
@@ -1590,6 +1597,15 @@ test("fullscreen pill hides after idle time, wakes on tap and stays open for men
     "data-hidden",
     "true",
   );
+  await showReaderPill(page);
+  await expect(pill).toBeVisible();
+  await page.clock.fastForward(400);
+  await page.locator(".reader-viewport").click();
+  await expect(page.locator(".reader-settings")).toHaveAttribute(
+    "data-hidden",
+    "true",
+  );
+  await page.clock.fastForward(400);
   await page.locator(".reader-viewport").click();
   await expect(pill).toBeVisible();
   await pill.getByRole("button", { name: "Contents", exact: true }).click();
@@ -1735,4 +1751,119 @@ test("page turns start promptly and rapid turns settle on the selected page", as
         ),
     )
     .toBeLessThan(1);
+});
+
+for (const width of [390, 834, 1280]) {
+  test(`book views share header spacing and show the current section at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await mockLibrary(page);
+    const chapters = structuredClone(source);
+    chapters.sections.push({
+      ...source.sections[0],
+      id: "p2",
+      page: 2,
+      chapter: "A second chapter",
+    });
+    await page.route("**/api/library/books/*/source", (route) =>
+      route.fulfill({ json: chapters }),
+    );
+    await page.goto("/");
+    await openBook(page);
+    const picker = page.getByRole("button", { name: "Book view", exact: true });
+    const section = page.locator(".reader-section-name");
+    await expect(section).toHaveText("Learning through practice");
+    const pickerBounds = (await picker.boundingBox())!;
+    const sectionBounds = (await section.boundingBox())!;
+    expect(sectionBounds.x).toBeGreaterThanOrEqual(
+      pickerBounds.x + pickerBounds.width,
+    );
+    expect(
+      Math.abs(
+        sectionBounds.y +
+          sectionBounds.height / 2 -
+          pickerBounds.y -
+          pickerBounds.height / 2,
+      ),
+    ).toBeLessThan(2);
+    const viewport = page.locator(".reader-viewport");
+    const bounds = (await viewport.boundingBox())!;
+    await viewport.click({ position: { x: bounds.width - 10, y: 50 } });
+    await expect(section).toHaveText("A second chapter");
+    let headerY: number | undefined;
+    for (const [view, selector] of [
+      ["Read book", ".reading-layout"],
+      ["Idea cards", ".cards-layout"],
+      ["Notes & bookmarks", ".notes-list"],
+      ["AI processing", ".processing-panel"],
+    ]) {
+      if (view !== "Read book") await chooseView(page, view);
+      const toolbar = (await page.locator(".reader-toolbar").boundingBox())!;
+      const content = page.locator(selector);
+      await expect(content).toBeVisible();
+      const contentBounds = (await content.boundingBox())!;
+      headerY ??= toolbar.y;
+      expect(toolbar.y).toBeCloseTo(headerY, 0);
+      expect(contentBounds.y - toolbar.y - toolbar.height).toBeCloseTo(12, 0);
+    }
+  });
+}
+
+test("notes and bookmarks show readable source context and preserve actions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 1000 });
+  const book = await mockLibrary(page);
+  Object.assign(book.state, {
+    annotations: [
+      {
+        id: "33333333-3333-4333-8333-333333333333",
+        kind: "note",
+        target: "p1-b0",
+        version: "original",
+        text: "Remember to practice every day.",
+        revision: 1,
+      },
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        kind: "bookmark",
+        target: "p1-b0",
+        version: "original",
+        text: "",
+        revision: 1,
+      },
+    ],
+  });
+  await page.route(`**/api/library/books/${id}/sync`, async (route) => {
+    for (const mutation of route.request().postDataJSON())
+      book.state = applyMutation(book.state, mutation) as typeof book.state;
+    await route.fulfill({ json: book.state });
+  });
+  await page.goto("/");
+  await openBook(page);
+  await expect(page.locator(".reader-viewport")).toBeVisible();
+  await chooseView(page, "Notes & bookmarks");
+  await expect(page.locator(".notes-heading")).toContainText("2 saved items");
+  await expect(page.locator(".note-card")).toHaveCount(2);
+  const note = page
+    .locator(".note-card")
+    .filter({ hasText: "Remember to practice every day." });
+  await expect(note.locator(".note-context")).toHaveText(
+    "Learning through practice",
+  );
+  await expect(note.locator(".note-excerpt")).toContainText(
+    "Practice strengthens recall",
+  );
+  await expect(
+    note.getByRole("button", { name: "Edit note", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".notes-list")).not.toContainText("p1-b0");
+  await page.screenshot({ path: "/tmp/aj-library-notes-refined.png" });
+  await note
+    .getByRole("button", { name: "Delete annotation", exact: true })
+    .click();
+  await expect(page.locator(".note-card")).toHaveCount(1);
+  await page.getByRole("button", { name: "Open passage", exact: true }).click();
+  await expect(page.locator("#source-p1-b0")).toHaveClass(/highlight/);
 });

@@ -3347,3 +3347,127 @@ progress {
     background: var(--pale);
   }
 }
+
+.book-detail:not(.reader-immersive) {
+  padding: 0 24px 12px;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+}
+.book-detail > .reader-toolbar {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 40px;
+}
+.reader-section-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.book-detail
+  > :is(.reading-layout, .cards-layout, .notes-list, .processing-panel) {
+  margin-top: 12px;
+}
+.reader-immersive > .reading-layout {
+  margin-top: 0;
+}
+.notes-list {
+  display: grid;
+  gap: 12px;
+}
+.notes-heading h2 {
+  margin: 0 0 4px;
+  font-family: inherit;
+  font-size: 22px;
+}
+.notes-heading p {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.notes-list .note-card {
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 14px;
+}
+.note-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.note-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.note-heading .icon-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+}
+.note-context {
+  font-size: 15px;
+  margin: 0 0 8px;
+  line-height: 1.4;
+}
+.note-card .note-text {
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 0 0 14px;
+}
+.note-excerpt {
+  margin: 0 0 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.note-card .actions {
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.note-card .actions button {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.notes-empty {
+  text-align: center;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 36px 20px;
+  color: var(--muted);
+}
+.notes-empty h3 {
+  margin: 12px 0 8px;
+  color: var(--ink);
+  font-size: 16px;
+}
+.notes-empty p {
+  margin: 0;
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  .book-detail:not(.reader-immersive) {
+    padding-inline: 12px;
+  }
+  .notes-list .note-card {
+    padding: 14px;
+  }
+}

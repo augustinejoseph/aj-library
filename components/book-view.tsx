@@ -514,6 +514,9 @@ export function BookView({
   const section = source?.sections[page];
   const cardList = cards.flatMap((s) => s.cards);
   const complete = state.progress[version]?.completed || [];
+  const annotations = state.annotations.filter(
+    (annotation) => !annotation.deleted,
+  );
   return (
     <section
       className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
@@ -654,6 +657,11 @@ export function BookView({
                 { value: "processing", label: "AI processing" },
               ]}
             />
+            {tab === "read" && section && (
+              <span className="reader-section-name" title={section.chapter}>
+                {section.chapter}
+              </span>
+            )}
             <div
               className={`offline-save${cacheStatus === "Saved offline" ? " offline-saved" : ""}`}
               role="status"
@@ -1198,23 +1206,62 @@ export function BookView({
           )}
           {tab === "notes" && (
             <div className="notes-list">
-              <h2>Your notes & bookmarks</h2>
-              {!state.annotations.some((a) => !a.deleted) && (
-                <p className="muted">Save a passage or card to find it here.</p>
+              <header className="notes-heading">
+                <h2>Notes & bookmarks</h2>
+                <p className="muted">
+                  {annotations.length} saved{" "}
+                  {annotations.length === 1 ? "item" : "items"}
+                </p>
+              </header>
+              {annotations.length === 0 && (
+                <div className="notes-empty">
+                  <Bookmark size={24} />
+                  <h3>Keep something worth returning to</h3>
+                  <p>
+                    Save a passage, idea card or note while reading. You’ll find
+                    it here.
+                  </p>
+                </div>
               )}
-              {state.annotations
-                .filter((a) => !a.deleted)
-                .map((a) => (
+              {annotations.map((a) => {
+                const chapter =
+                  a.version === "original"
+                    ? source?.sections.find((entry) =>
+                        entry.paragraphs.some(
+                          (paragraph) => paragraph.id === a.target,
+                        ),
+                      )
+                    : undefined;
+                const passage = chapter?.paragraphs.find(
+                  (paragraph) => paragraph.id === a.target,
+                );
+                const card =
+                  a.version === version
+                    ? cardList.find((entry) => entry.id === a.target)
+                    : undefined;
+                const context =
+                  a.target === "book"
+                    ? book.title
+                    : chapter?.chapter ||
+                      card?.title ||
+                      (a.version === "original" ? "Book passage" : "Idea card");
+                const excerpt = passage?.text || card?.idea;
+                return (
                   <article className="note-card" key={a.id}>
-                    <div className="section-heading">
-                      <span className="badge">
-                        {a.kind} ·{" "}
-                        {a.version === "original"
-                          ? "Book"
-                          : "Card version " + a.version.slice(0, 8)}
+                    <div className="note-heading">
+                      <span className="note-kind">
+                        {a.kind === "bookmark" ? (
+                          <Bookmark size={16} />
+                        ) : (
+                          <FileText size={16} />
+                        )}
+                        {a.kind === "bookmark" ? "Bookmark" : "Note"}
                       </span>
                       <button
+                        className="icon-button"
                         aria-label="Delete annotation"
+                        title="Delete annotation"
+                        disabled={busy}
                         onClick={() =>
                           work(() =>
                             mutate({
@@ -1238,7 +1285,21 @@ export function BookView({
                         Conflicting edit preserved as a separate copy.
                       </p>
                     )}
-                    <p className="note-text">{a.text || a.target}</p>
+                    <h3 className="note-context">{context}</h3>
+                    {a.kind === "note" ? (
+                      <p className="note-text">{a.text}</p>
+                    ) : (
+                      <p className="note-text">
+                        {a.target === "book"
+                          ? "Bookmarked for later reading."
+                          : excerpt || a.text || "Saved item"}
+                      </p>
+                    )}
+                    {a.kind === "note" && excerpt && (
+                      <blockquote className="note-excerpt">
+                        {excerpt}
+                      </blockquote>
+                    )}
                     <div className="actions">
                       {a.version === "original" ? (
                         <button
@@ -1248,24 +1309,28 @@ export function BookView({
                               : work(() => jump(a.target))
                           }
                         >
+                          <BookOpen size={15} />
                           {a.target === "book" ? "Open book" : "Open passage"}
                         </button>
                       ) : (
                         <small>
-                          Source card: {a.target}. Select its version in AI
-                          processing.
+                          {card
+                            ? "Saved from an idea card."
+                            : "Select the saved card’s version in AI processing to view its source."}
                         </small>
                       )}
                       {a.kind === "note" && (
                         <button
                           onClick={() => openNote(a.target, a.version, a)}
                         >
+                          <Edit3 size={15} />
                           Edit note
                         </button>
                       )}
                     </div>
                   </article>
-                ))}
+                );
+              })}
             </div>
           )}
           {tab === "processing" && (

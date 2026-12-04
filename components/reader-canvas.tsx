@@ -245,7 +245,7 @@ export function ReaderCanvas({
             }
             centerTap.current = now;
             if (!controls) {
-              setPillVisible(true);
+              setPillVisible((visible) => !visible);
               setPillActivity((activity) => activity + 1);
             }
             return;

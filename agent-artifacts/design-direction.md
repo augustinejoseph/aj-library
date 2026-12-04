@@ -14,7 +14,7 @@ Native disclosure elements preserve keyboard activation and expanded state witho
 
 The book title now lives only in the breadcrumb; the author and metadata heading are removed from the book view. A three-dot menu immediately after Add a book owns edit, download, settings, sign-out, mark-finished and reset actions. Progress no longer occupies the reader surface.
 
-The reader uses the remaining viewport as a fixed page. The bottom pill stays visible in regular mode and fades after three idle seconds in fullscreen; a center tap reveals it again. A center double tap enters or exits fullscreen. Left and right side clicks/taps turn pages in both regular and fullscreen modes. Wheel/trackpad gestures, touch swipes, arrow/Page keys and page buttons turn pages within a section and then cross section boundaries. A small footer distinguishes rendered pages from source sections. Repeated chapter headings are suppressed when the source already starts with the chapter title.
+The reader uses the remaining viewport as a fixed page. The bottom pill stays visible in regular mode and fades after three idle seconds in fullscreen; a center tap toggles it. A center double tap enters or exits fullscreen. Left and right side clicks/taps turn pages in both regular and fullscreen modes. Wheel/trackpad gestures, touch swipes, arrow/Page keys and page buttons turn pages within a section and then cross section boundaries. A small footer distinguishes rendered pages from source sections. Repeated chapter headings are suppressed when the source already starts with the chapter title.
 
 ## Consistent dropdowns and restrained annotation tools
 
@@ -37,3 +37,5 @@ Home cards share equal heights across grid rows, reserve title/author/progress s
 Reader page counters omit the word “Page” and give that room to icon spacing. Page turns start on input with a short ease-out animation; reduced motion jumps directly. Fullscreen pill dismissal pauses for an open menu or keyboard focus. Screen-awake is an opt-in device preference in app settings and typography; acquire only during fullscreen reading and release when leaving it.
 
 Home metadata places offline, bookmark and delete icons on one row. Deletion uses a theme-aware modal with Cancel focused, keyboard dismissal, error feedback and explicit confirmation. Native touch highlights are disabled globally, keyboard focus uses neutral outlines and hover colors apply only to hover-capable devices.
+
+The current section title sits beside Read book in muted, single-line text. Keep the toolbar and 12px content gap aligned across Read book, Idea cards, Notes & bookmarks and AI processing. Notes/bookmarks use compact cards with kind icons, readable chapter/card context, saved text, restrained source excerpts and clear open/edit/delete actions; empty states explain how to save items.

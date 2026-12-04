@@ -21,18 +21,17 @@ All three periodic paths skip hidden documents. Initial load, reconnect, manual 
 Latest follow-up validation on 2026-12-05:
 
 - Production build, TypeScript and formatting checks passed.
-- Fourteen focused browser checks passed: mobile/desktop card actions and custom delete dialogs; full-row mobile search; pagination and rapid-turn response; typography/font loading; pill order/height; all four themes at phone/tablet/desktop sizes; three-second fullscreen idle dismissal, center-tap reveal and menu activity; repeated chapter grouping; screen-awake preference persistence and release on fullscreen exit.
-- The page-turn check waits for reader controls to mount, confirms motion has started shortly after input, and verifies rapid turns settle on the intended page.
-- Wake-lock tests provide a browser API mock; they do not verify physical device dimming. Existing deletion API/cache unit coverage was not rerun because those implementations were unchanged in this follow-up.
-- Mobile home screenshots were inspected after moving all card icons to the metadata row.
+- Twelve focused browser checks passed: current section placement/update and consistent header/content spacing at 390px, 834px and 1280px; readable notes/bookmark context with deletion and passage navigation; offline notes; pagination; fullscreen side taps/swipes; center double taps and typography; tablet fullscreen; fixed pill order/height; single-center-click show/hide with idle dismissal and menu pause.
+- Inspected the revised 390px notes/bookmarks screenshot, including note text, source context/excerpts and compact actions.
+- Deletion API and cache implementations were unchanged, so their unit suites were not rerun for this layout follow-up.
 
-Physical devices, Safari-specific fullscreen behavior and live storage operations were not exercised. Browser-owned fullscreen exit help cannot be timed or dismissed by application code.
+Physical devices, Safari-specific fullscreen behavior and live storage operations were not exercised. Browser-owned fullscreen exit help remains outside application control.
 
 ## Fixed reader refinement
 
 The author/metadata/title heading and visible progress controls have been removed. The breadcrumb displays the title. The three-dot menu after Add a book contains edit, original download, mark-finished, reset-progress, settings and sign-out. Native disclosure keyboard behavior and Escape remain available; selecting an action closes the menu.
 
-The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill fades after three idle seconds in fullscreen and a center tap reveals it; side taps turn pages in both reader modes. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
+The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill fades after three idle seconds in fullscreen and a center tap toggles it; side taps turn pages in both reader modes. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
 
 Within-section page position is remembered on this device. Reset progress clears those positions for the book and returns to the first page. Changing typography, viewport dimensions or loading a selected font recalculates pagination. Within-section page indexes do not sync between devices; section progress continues to sync normally.
 
@@ -81,8 +80,12 @@ Deletion requires an online connection and a confirmation explaining that notes 
 
 ## Fullscreen idle controls and screen awake
 
-The pill fades after three idle seconds in fullscreen and reappears on a center tap. Open dropdowns and visible keyboard focus prevent dismissal; hiding keeps the same layout height and makes controls inert. Page counts show only `1 of N`, with more icon spacing. Within-section page animation starts directly on input, uses a cancellable 160ms cubic ease-out, and respects reduced motion. Wheel throttling is 220ms. Chapter navigation groups duplicate normalized titles while retaining all source sections and the full section count.
+The pill fades after three idle seconds in fullscreen and can be shown or hidden with a center tap. Open dropdowns and visible keyboard focus prevent dismissal; hiding keeps the same layout height and makes controls inert. Page counts show only `1 of N`, with more icon spacing. Within-section page animation starts directly on input, uses a cancellable 160ms cubic ease-out, and respects reduced motion. Wheel throttling is 220ms. Chapter navigation groups duplicate normalized titles while retaining all source sections and the full section count.
 
 App settings and reader typography expose the same persisted screen-awake preference. Screen Wake Lock is acquired only while fullscreen reading is active, released on exit/unmount/disable and reacquired when the document becomes visible. Requests that resolve after cleanup immediately release their lock. API support/failure messages are shown without blocking reading. The browser fullscreen exit hint is browser UI and its dismissal timing is outside application control.
 
 Card bookmark/delete controls now share the offline status row. The native confirmation prompt is replaced by an in-app dialog with focused Cancel, Escape support, pending-state controls and errors inside the dialog. Global tap highlights are transparent; focus indicators remain neutral and keyboard-visible.
+
+## Book header and annotation layout
+
+Current section text appears to the right of Read book and updates during section navigation. It truncates at narrow widths while retaining the full title in a tooltip. All book views share outer padding, toolbar placement and a 12px gap before content. Notes/bookmarks show a saved-item count and a compact empty state or cards with readable source context. Original passages and matching card-version excerpts replace raw target IDs; open/edit/delete behavior is preserved. A single fullscreen center click toggles the pill in both directions; showing it resets auto-dismiss, while center double clicks continue toggling fullscreen.
