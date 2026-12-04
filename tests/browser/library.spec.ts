@@ -744,6 +744,10 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await dismissSidebar(page);
   await page.getByRole("button", { name: "Hide reader controls" }).click();
   await expect(page.locator(".topbar")).toBeHidden();
+  await expect(page.locator(".canvas-navigation")).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
   const fullscreen = await page.locator(".reader-immersive").boundingBox();
   expect(fullscreen).toEqual({ x: 0, y: 0, width: 834, height: 1194 });
   const canvas = await page.locator(".reader-canvas").boundingBox();
@@ -752,7 +756,11 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".reader-canvas")).toHaveCSS("width", "1000px");
   await page.setViewportSize({ width: 834, height: 1194 });
-  await page.getByRole("button", { name: "Show reader controls" }).click();
+  await page.locator(".reader-viewport").click({ position: { x: 20, y: 20 } });
+  await expect(page.locator(".canvas-navigation")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(false);
   await page.goto("/settings");
   await expect(
     page.getByRole("button", { name: "Reading theme", exact: true }),

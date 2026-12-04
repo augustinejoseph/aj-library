@@ -2344,6 +2344,9 @@ a.wordmark {
 }
 
 .main:has(.reader-immersive) > .topbar,
+.main:has(.reader-immersive) > .notice,
+.app-shell:has(.reader-immersive) > .sidebar,
+.reader-immersive .canvas-navigation,
 .reader-immersive > .reader-back {
   display: none;
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ThemePicker, type Theme } from "./theme-picker";
 import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
@@ -90,6 +90,37 @@ export function BookView({
   const [cacheProgress, setCacheProgress] = useState<number | null>(null);
   const [cacheRetry, setCacheRetry] = useState(0);
   const [controls, setControls] = useState(true);
+  const readerFullscreen = useRef(false);
+
+  useEffect(() => {
+    const restoreControls = () => {
+      if (readerFullscreen.current && !document.fullscreenElement) {
+        readerFullscreen.current = false;
+        setControls(true);
+      }
+    };
+    document.addEventListener("fullscreenchange", restoreControls);
+    return () => {
+      document.removeEventListener("fullscreenchange", restoreControls);
+      if (readerFullscreen.current && document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
+      readerFullscreen.current = false;
+    };
+  }, [book.id, tab]);
+
+  function toggleControls() {
+    setControls(!controls);
+    if (controls && document.fullscreenEnabled && !document.fullscreenElement) {
+      readerFullscreen.current = true;
+      void document.documentElement
+        .requestFullscreen({ navigationUI: "hide" })
+        .catch(() => {
+          readerFullscreen.current = false;
+        });
+    } else if (readerFullscreen.current && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }
   const [fromEnd, setFromEnd] = useState(false);
   const [resetRevision, setResetRevision] = useState(0);
   const [source, setSource] = useState<Source | undefined>(book.source),
@@ -685,7 +716,7 @@ export function BookView({
                         );
                     }}
                     controls={controls}
-                    onToggle={() => setControls((value) => !value)}
+                    onToggle={toggleControls}
                   >
                     <div className="reader-pages">
                       {section.warnings.length > 0 && (
