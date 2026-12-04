@@ -135,6 +135,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
     .click();
   await expect(page.getByText("Remember this offline.")).toBeVisible();
   await page.screenshot({ path: "/tmp/aj-library-reader.png", fullPage: true });
+  await page.locator(".app-menu summary").click();
   await page
     .getByRole("button", { name: "Sign out and clear offline data" })
     .first()
@@ -162,11 +163,11 @@ test("phone layout keeps the library usable without horizontal overflow", async 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await page.locator(".app-menu summary").click();
   await expect(
-    page
-      .getByRole("button", { name: "Sign out and clear offline data" })
-      .last(),
+    page.getByRole("button", { name: "Sign out and clear offline data" }),
   ).toBeVisible();
+  await page.locator(".app-menu summary").click();
   await page.screenshot({ path: "/tmp/aj-library-mobile.png", fullPage: true });
 });
 
@@ -210,12 +211,17 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
     .getByRole("button", { name: "Learning through practice" })
     .click();
   await expect(page.locator(".contents-menu")).not.toHaveAttribute("open", "");
+  await page.locator(".app-menu summary").click();
   await expect(
     page.getByRole("button", { name: "Edit details", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Download original" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Mark finished" }),
+  ).toBeVisible();
+  await page.locator(".app-menu summary").click();
   await expect(page.getByRole("combobox", { name: "Text size" })).toBeVisible();
   expect(
     await page.evaluate(
@@ -258,4 +264,107 @@ test("idle library sync waits a minute", async ({ page }) => {
   await page.clock.fastForward(1000);
   await nextSync;
   expect(reads).toBe(initial + 1);
+});
+
+test("fixed reader paginates long text and reveals navigation on tap", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  const longSource = structuredClone(source);
+  longSource.sections[0].paragraphs = Array.from({ length: 35 }, (_, i) => ({
+    id: `p1-b${i}`,
+    text: `Passage ${i + 1}. Practice strengthens recall. Take breaks to make learning sustainable. Read at a comfortable pace and revisit useful ideas.`,
+  }));
+  longSource.sections.push({
+    ...source.sections[0],
+    id: "p2",
+    page: 2,
+    chapter: "Next chapter",
+    paragraphs: [{ id: "p2-b0", text: "The next chapter begins here." }],
+  });
+  await page.route("**/api/library/books/*/source", (r) =>
+    r.fulfill({ json: longSource }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: /The Practice of Learning/ }).click();
+  const reader = page.getByRole("region", { name: "Book reader" });
+  await expect(reader).toBeVisible();
+  await expect(page.locator(".canvas-navigation span")).not.toHaveText(
+    "Page 1 of 1",
+  );
+  const bounds = await reader.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(845);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight <= innerHeight + 1,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Next page", exact: true }).click();
+  await expect(page.locator(".canvas-navigation span")).toContainText(
+    "Page 2 of",
+  );
+  await reader.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".canvas-navigation span")).toContainText(
+    "Page 3 of",
+  );
+  await page.locator(".reader-viewport").click({ position: { x: 30, y: 30 } });
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  await page.getByRole("button", { name: "Show reader controls" }).click();
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+  await reader.hover();
+  await page.mouse.wheel(0, 120);
+  await expect(page.locator(".canvas-navigation span")).toContainText(
+    "Page 4 of",
+  );
+  await page.screenshot({
+    path: "/tmp/aj-library-fixed-reader.png",
+    fullPage: true,
+  });
+  await reader.evaluate((element) => {
+    const start = new Touch({
+      identifier: 1,
+      target: element,
+      clientX: 250,
+      clientY: 300,
+    });
+    const end = new Touch({
+      identifier: 1,
+      target: element,
+      clientX: 80,
+      clientY: 300,
+    });
+    element.dispatchEvent(
+      new TouchEvent("touchstart", { bubbles: true, touches: [start] }),
+    );
+    element.dispatchEvent(
+      new TouchEvent("touchend", { bubbles: true, changedTouches: [end] }),
+    );
+  });
+  await expect(page.locator(".canvas-navigation span")).toContainText(
+    "Page 5 of",
+  );
+  await page.getByRole("button", { name: "Next section", exact: true }).click();
+  await expect(page.locator(".reflow")).toContainText(
+    "The next chapter begins here.",
+  );
+  await page
+    .getByRole("button", { name: "Previous page", exact: true })
+    .click();
+  await expect(
+    page.getByRole("spinbutton", { name: "Section number" }),
+  ).toHaveValue("1");
+  const label = await page.locator(".canvas-navigation span").innerText();
+  const pages = label.match(/Page (\d+) of (\d+)/)!;
+  expect(pages[1]).toBe(pages[2]);
+  await page.locator(".app-menu summary").click();
+  await page
+    .getByRole("button", { name: "Reset progress", exact: true })
+    .click();
+  await expect(page.locator(".canvas-navigation span")).toContainText(
+    "Page 1 of",
+  );
 });

@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronDown,
   Check,
+  MoreVertical,
 } from "lucide-react";
 import {
   api,
@@ -320,6 +321,41 @@ export function LibraryApp() {
             <Plus size={18} />
             {busy ? "Adding book…" : "Add a book"}
           </button>
+          <details
+            className="app-menu"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <summary aria-label="More actions" title="More actions">
+              <MoreVertical size={20} />
+            </summary>
+            <div
+              className="app-menu-items"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest("button")) {
+                  const menu = e.currentTarget.closest("details");
+                  if (menu) {
+                    menu.open = false;
+                    menu.querySelector("summary")?.focus();
+                  }
+                }
+              }}
+            >
+              <div id="book-menu-actions" />
+              <button onClick={openSettings}>
+                <Settings size={16} />
+                Settings
+              </button>
+              <button onClick={logout}>
+                <LogOut size={16} />
+                Sign out and clear offline data
+              </button>
+            </div>
+          </details>
         </div>
         <nav>
           <button
@@ -375,10 +411,6 @@ export function LibraryApp() {
           </>
         )}
         <div className="sidebar-bottom">
-          <button onClick={openSettings}>
-            <Settings size={17} />
-            Settings
-          </button>
           <AppLauncher
             currentApp="library"
             registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
@@ -390,12 +422,6 @@ export function LibraryApp() {
           <div className="owner">
             <span>{email[0]?.toUpperCase()}</span>
             <small>{email}</small>
-            <button
-              aria-label="Sign out and clear offline data"
-              onClick={logout}
-            >
-              <LogOut size={17} />
-            </button>
           </div>
         </div>
       </aside>
@@ -428,20 +454,6 @@ export function LibraryApp() {
             >
               <RefreshCw size={17} />
             </button>
-            <button
-              className="mobile-account"
-              aria-label="AI settings"
-              onClick={openSettings}
-            >
-              <Settings size={17} />
-            </button>
-            <button
-              className="mobile-account"
-              aria-label="Sign out and clear offline data"
-              onClick={logout}
-            >
-              <LogOut size={17} />
-            </button>
             <div className="mobile-account">
               <AppLauncher
                 currentApp="library"
@@ -471,6 +483,7 @@ export function LibraryApp() {
         )}
         {chosen ? (
           <BookView
+            key={chosen.id}
             book={chosen}
             online={online}
             onChange={async () => {

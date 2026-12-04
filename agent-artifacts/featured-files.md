@@ -10,3 +10,5 @@
 | `lib/offline.ts`                | Existing cache, local-first mutation and sync infrastructure                                                |
 | `tests/browser/library.spec.ts` | Library, offline flows, mobile reader and refresh cadence regression checks                                 |
 | `tests/browser/pwa.spec.ts`     | PWA assets, manual/native installation, persistent hiding and standalone behavior                           |
+
+`components/reader-canvas.tsx`: fixed reading surface, measured pages, wheel/swipe/keyboard navigation, device-local page position and tap-to-toggle controls.

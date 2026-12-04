@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { ReaderCanvas } from "./reader-canvas";
 import { ModelPicker } from "./model-picker";
 import {
   BookOpen,
@@ -64,6 +66,13 @@ export function BookView({
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
 }) {
+  const [controls, setControls] = useState(true);
+  const [fromEnd, setFromEnd] = useState(false);
+  const [resetRevision, setResetRevision] = useState(0);
+  const [menuTarget, setMenuTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setMenuTarget(document.getElementById("book-menu-actions"));
+  }, []);
   const [tab, setTab] = useState("read"),
     [source, setSource] = useState<Source | undefined>(book.source),
     [cards, setCards] = useState<SectionCards[]>(
@@ -255,9 +264,10 @@ export function BookView({
       finished,
     });
   }
-  async function navigate(index: number, target?: string) {
+  async function navigate(index: number, target?: string, fromEnd = false) {
     if (!source) return;
     const next = Math.max(0, Math.min(source.sections.length - 1, index));
+    setFromEnd(fromEnd);
     setPage(next);
     setHighlight(target);
     await progress(
@@ -274,13 +284,6 @@ export function BookView({
     if (index >= 0) {
       setTab("read");
       await navigate(index, id);
-      setTimeout(
-        () =>
-          document
-            .getElementById(`source-${id}`)
-            ?.scrollIntoView({ behavior: "smooth", block: "center" }),
-        100,
-      );
     }
   }
   function openNote(target: string, key: string, old?: Annotation) {
@@ -334,41 +337,69 @@ export function BookView({
   const cardList = cards.flatMap((s) => s.cards);
   const complete = state.progress[version]?.completed || [];
   return (
-    <section className="book-detail">
-      <div className="detail-heading">
-        <div>
-          <p className="eyebrow">
-            {book.format.toUpperCase()} · {book.pageCount || "—"}{" "}
-            {book.format === "pdf" ? "PAGES" : "EXTRACTED SECTIONS"}
-          </p>
-          <h1>{book.title}</h1>
-          <p className="muted">{book.author}</p>
-          <div className="chips">
-            {book.categories.map((c) => (
-              <span className="badge" key={c}>
-                {c}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="actions">
-          <button
-            aria-label="Edit details"
-            title="Edit details"
-            onClick={() => setEdit(true)}
-            disabled={!online}
+    <section
+      className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
+    >
+      {menuTarget &&
+        createPortal(
+          <div
+            onClick={() => {
+              const menu = menuTarget.closest("details");
+              if (menu) {
+                menu.open = false;
+                menu.querySelector("summary")?.focus();
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                const menu = menuTarget.closest("details");
+                if (menu) {
+                  menu.open = false;
+                  menu.querySelector("summary")?.focus();
+                }
+              }
+            }}
           >
-            <Edit3 size={16} />
-          </button>
-          <button
-            aria-label="Download original"
-            title="Download original"
-            onClick={() => work(() => download())}
-          >
-            <Download size={16} />
-          </button>
-        </div>
-      </div>
+            <button onClick={() => setEdit(true)} disabled={!online}>
+              <Edit3 size={16} />
+              Edit details
+            </button>
+            <button onClick={() => work(() => download())}>
+              <Download size={16} />
+              Download original
+            </button>
+            <button
+              disabled={!source || busy}
+              onClick={() =>
+                work(() =>
+                  progress("original", section?.id || "p1", 1, [], true),
+                )
+              }
+            >
+              <Check size={16} />
+              Mark finished
+            </button>
+            <button
+              disabled={!source || busy}
+              onClick={() =>
+                work(async () => {
+                  await progress("original", "p1", 0, [], false, true);
+                  for (const key of Object.keys(localStorage)) {
+                    if (key.startsWith(`reader-page:${book.id}:`))
+                      localStorage.removeItem(key);
+                  }
+                  setFromEnd(false);
+                  setPage(0);
+                  setResetRevision((revision) => revision + 1);
+                })
+              }
+            >
+              <RefreshCw size={16} />
+              Reset progress
+            </button>
+          </div>,
+          menuTarget,
+        )}
       {book.status !== "ready" ? (
         <div className="processing-state">
           <FileText size={30} />
@@ -475,32 +506,6 @@ export function BookView({
                       ))}
                   </div>
                 </details>
-                <div className="reading-progress">
-                  <strong>
-                    {Math.round((state.progress.original?.furthest || 0) * 100)}
-                    %
-                  </strong>
-                  <span>book progress</span>
-                  <button
-                    onClick={() =>
-                      work(() =>
-                        progress("original", section?.id || "p1", 1, [], true),
-                      )
-                    }
-                  >
-                    Mark book finished
-                  </button>
-                  <button
-                    onClick={() =>
-                      work(async () => {
-                        await progress("original", "p1", 0, [], false, true);
-                        setPage(0);
-                      })
-                    }
-                  >
-                    Reset book progress
-                  </button>
-                </div>
               </aside>
               <div className="reader-column">
                 <div className="reader-controls">
@@ -552,130 +557,110 @@ export function BookView({
                     </label>
                   )}
                 </div>
-                <details className="mobile-reading-progress">
-                  <summary>
-                    Reading progress ·{" "}
-                    {Math.round((state.progress.original?.furthest || 0) * 100)}
-                    %
-                  </summary>
-                  <div className="actions">
-                    <small>
-                      {Math.round(
-                        (state.progress.original?.furthest || 0) * 100,
-                      )}
-                      % book progress
-                    </small>
-                    <button
-                      onClick={() =>
-                        work(() =>
-                          progress(
-                            "original",
-                            section?.id || "p1",
-                            1,
-                            [],
-                            true,
-                          ),
-                        )
-                      }
-                    >
-                      Mark finished
-                    </button>
-                    <button
-                      onClick={() =>
-                        work(async () => {
-                          await progress("original", "p1", 0, [], false, true);
-                          setPage(0);
-                        })
-                      }
-                    >
-                      Reset progress
-                    </button>
-                  </div>
-                </details>
                 {!section ? (
                   <p>Loading reader…</p>
                 ) : (
-                  <>
-                    {section.warnings.length > 0 && (
-                      <details className="coverage-warning">
-                        <summary>
-                          Source inspection · {section.warnings.length} notices
-                        </summary>
-                        {section.warnings.map((w, i) => (
-                          <p key={i}>{w}</p>
-                        ))}
-                      </details>
-                    )}
-                    {book.format === "pdf" && blob && (
-                      <PdfPage
-                        blob={blob}
-                        section={section}
-                        highlight={highlight}
-                      />
-                    )}
-                    <article className="reflow" style={{ fontSize }}>
-                      <h2>{section.chapter}</h2>
-                      {book.format === "pdf" && (
-                        <p className="muted">
-                          Selectable text and passage tools · original page
-                          shown above
-                        </p>
+                  <ReaderCanvas
+                    key={`${book.id}:${section.id}:${resetRevision}`}
+                    location={`${book.id}:${section.id}`}
+                    fromEnd={fromEnd}
+                    target={highlight}
+                    busy={busy}
+                    previous={page > 0}
+                    next={!!source && page < source.sections.length - 1}
+                    onSection={(direction) => {
+                      if (!busy)
+                        void work(() =>
+                          navigate(page + direction, undefined, direction < 0),
+                        );
+                    }}
+                    controls={controls}
+                    onToggle={() => setControls((value) => !value)}
+                  >
+                    <div className="reader-pages">
+                      {section.warnings.length > 0 && (
+                        <details className="coverage-warning">
+                          <summary>
+                            Source inspection · {section.warnings.length}{" "}
+                            notices
+                          </summary>
+                          {section.warnings.map((w, i) => (
+                            <p key={i}>{w}</p>
+                          ))}
+                        </details>
                       )}
-                      {section.paragraphs.map((p) => (
-                        <div
-                          key={p.id}
-                          id={`source-${p.id}`}
-                          className={`passage ${highlight === p.id ? "highlight" : ""}`}
-                        >
-                          {p.text && <p>{p.text}</p>}
-                          {p.image && (
-                            <figure>
-                              <img
-                                src={p.image}
-                                alt={`Original illustration in ${section.chapter}`}
-                              />
-                              <figcaption>
-                                Inspect this illustration; it is not analyzed by
-                                AI.
-                              </figcaption>
-                            </figure>
-                          )}
-                          <div className="passage-tools">
-                            <button
-                              aria-label="Bookmark"
-                              title="Bookmark passage"
-                              onClick={() =>
-                                work(() => bookmark(p.id, "original"))
-                              }
-                            >
-                              <Bookmark
-                                size={14}
-                                fill={
-                                  state.annotations.some(
-                                    (a) =>
-                                      a.target === p.id &&
-                                      a.kind === "bookmark" &&
-                                      !a.deleted,
-                                  )
-                                    ? "currentColor"
-                                    : "none"
+                      {book.format === "pdf" && blob && (
+                        <PdfPage
+                          blob={blob}
+                          section={section}
+                          highlight={highlight}
+                        />
+                      )}
+                      <article className="reflow" style={{ fontSize }}>
+                        {section.paragraphs[0]?.text?.trim() !==
+                          section.chapter.trim() && <h2>{section.chapter}</h2>}
+                        {book.format === "pdf" && (
+                          <p className="muted">
+                            Selectable text and passage tools · original page
+                            shown above
+                          </p>
+                        )}
+                        {section.paragraphs.map((p) => (
+                          <div
+                            key={p.id}
+                            id={`source-${p.id}`}
+                            className={`passage ${highlight === p.id ? "highlight" : ""}`}
+                          >
+                            {p.text && <p>{p.text}</p>}
+                            {p.image && (
+                              <figure>
+                                <img
+                                  src={p.image}
+                                  alt={`Original illustration in ${section.chapter}`}
+                                />
+                                <figcaption>
+                                  Inspect this illustration; it is not analyzed
+                                  by AI.
+                                </figcaption>
+                              </figure>
+                            )}
+                            <div className="passage-tools">
+                              <button
+                                aria-label="Bookmark"
+                                title="Bookmark passage"
+                                onClick={() =>
+                                  work(() => bookmark(p.id, "original"))
                                 }
-                              />
-                              Bookmark
-                            </button>
-                            <button
-                              aria-label="Add note"
-                              title="Add note"
-                              onClick={() => openNote(p.id, "original")}
-                            >
-                              <Edit3 size={14} />
-                              Add note
-                            </button>
+                              >
+                                <Bookmark
+                                  size={14}
+                                  fill={
+                                    state.annotations.some(
+                                      (a) =>
+                                        a.target === p.id &&
+                                        a.kind === "bookmark" &&
+                                        !a.deleted,
+                                    )
+                                      ? "currentColor"
+                                      : "none"
+                                  }
+                                />
+                                Bookmark
+                              </button>
+                              <button
+                                aria-label="Add note"
+                                title="Add note"
+                                onClick={() => openNote(p.id, "original")}
+                              >
+                                <Edit3 size={14} />
+                                Add note
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </article>
-                  </>
+                        ))}
+                      </article>
+                    </div>
+                  </ReaderCanvas>
                 )}
               </div>
             </div>
