@@ -24,6 +24,8 @@ import {
 } from "@/lib/offline";
 import { validateUpload } from "@/lib/model";
 import { BookView } from "./book-view";
+import { ModelPicker } from "./model-picker";
+import type { ModelOption } from "@/lib/model-options";
 export function LibraryApp() {
   const [session, setSession] = useState<"loading" | "signed-out" | "ready">(
       "loading",
@@ -39,7 +41,8 @@ export function LibraryApp() {
     [online, setOnline] = useState(true),
     [busy, setBusy] = useState(false),
     [settingsOpen, setSettingsOpen] = useState(false),
-    [model, setModel] = useState("");
+    [model, setModel] = useState(""),
+    [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
   const input = useRef<HTMLInputElement>(null);
   async function refresh() {
     await sync();
@@ -243,6 +246,7 @@ export function LibraryApp() {
     try {
       const s = await api<{ model: string }>("settings");
       setModel(s.model);
+      setModelOptions(await api<ModelOption[]>("models"));
     } catch (e) {
       setError(String(e));
     }
@@ -362,17 +366,7 @@ export function LibraryApp() {
           </>
         )}
         <div className="sidebar-bottom">
-          <button
-            onClick={async () => {
-              setSettingsOpen(true);
-              try {
-                const s = await api<{ model: string }>("settings");
-                setModel(s.model);
-              } catch (e) {
-                setError(String(e));
-              }
-            }}
-          >
+          <button onClick={openSettings}>
             <Settings size={17} />
             Settings
           </button>
@@ -562,17 +556,15 @@ export function LibraryApp() {
           >
             <h2 id="settings-title">AI settings</h2>
             <p className="muted">
-              Your default OpenRouter model. You can change it before each
-              generation.
+              Choose your default provider and model. Requests use the
+              configured OpenRouter API key. You can change the model before
+              each generation.
             </p>
-            <label>
-              Model ID
-              <input
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="openai/gpt-4.1-mini"
-              />
-            </label>
+            <ModelPicker
+              model={model}
+              models={modelOptions}
+              onChange={setModel}
+            />
             <div className="actions">
               <button onClick={() => setSettingsOpen(false)}>Close</button>
               <button
@@ -590,7 +582,7 @@ export function LibraryApp() {
                   }
                 }}
               >
-                Save model
+                Save settings
               </button>
             </div>
           </section>

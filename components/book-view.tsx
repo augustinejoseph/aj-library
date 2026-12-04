@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ModelPicker } from "./model-picker";
 import {
   BookOpen,
   Layers,
@@ -880,24 +881,14 @@ export function BookView({
                   Chapter-led cards cover ideas, arguments, examples, and
                   caveats. Every card links back to your book.
                 </p>
-                <label>
-                  OpenRouter model
-                  <input
-                    list="models"
-                    value={model}
-                    onChange={(e) => {
-                      setModel(e.target.value);
-                      setQuote(undefined);
-                    }}
-                  />
-                  <datalist id="models">
-                    {modelOptions.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </datalist>
-                </label>
+                <ModelPicker
+                  model={model}
+                  models={modelOptions}
+                  onChange={(value) => {
+                    setModel(value);
+                    setQuote(undefined);
+                  }}
+                />
                 <button
                   className="primary"
                   disabled={!online || busy || !model.trim() || !aiAvailable}
