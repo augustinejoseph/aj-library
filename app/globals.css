@@ -1821,6 +1821,7 @@ small {
   outline-offset: -3px;
 }
 .reader-viewport {
+  animation: reader-page-in 240ms ease-out;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -1919,14 +1920,11 @@ small {
 .reader-immersive .reading-layout {
   padding-top: 0;
 }
-.reader-immersive .canvas-navigation {
-  opacity: 0.35;
-}
 .reader-settings {
-  position: fixed;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
+  flex: 0 0 58px;
+  height: 58px;
+  box-sizing: border-box;
   z-index: 80;
   display: flex;
   align-items: center;
@@ -1955,9 +1953,9 @@ small {
   background: transparent;
   color: var(--ink);
   transition:
-    background 150ms ease,
-    box-shadow 150ms ease,
-    scale 150ms ease;
+    background 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    scale 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .reader-settings svg {
   width: 20px;
@@ -2027,8 +2025,8 @@ small {
 .reader-settings .dropdown-options button {
   border-radius: 12px;
   transition:
-    background 150ms ease,
-    scale 150ms ease;
+    background 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    scale 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .reader-settings details[open] > .dropdown-options > button {
   animation: reader-glass-in 180ms ease;
@@ -2037,8 +2035,66 @@ small {
   background: color-mix(in srgb, var(--green) 12%, var(--paper));
   box-shadow: inset 0 1px 0 #ffffff50;
 }
-.reader-settings .reader-typography {
+.reader-settings > .dropdown {
   position: static;
+  flex: 0 0 auto;
+  height: 44px;
+}
+.reader-settings > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.reader-settings > button {
+  flex-shrink: 0;
+}
+.reader-settings .reader-sections > .dropdown-panel {
+  width: min(320px, calc(100vw - 48px));
+  text-align: left;
+}
+.reader-section-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px;
+}
+.reader-section-navigation label {
+  white-space: nowrap;
+}
+.reader-section-navigation input {
+  width: 54px;
+  padding: 6px;
+  text-align: center;
+}
+.reader-settings .chapter-list {
+  border: 0;
+  box-shadow: none;
+  max-height: none;
+}
+.reader-settings .chapter-list button {
+  width: 100%;
+  text-align: left;
+}
+.reader-settings .typography-options .select-dropdown {
+  position: relative;
+}
+@media (max-width: 600px) {
+  .reader-settings.canvas-navigation {
+    gap: 1px;
+    padding: 5px;
+    font-size: 10px;
+    flex-basis: 48px;
+    height: 48px;
+  }
+  .reader-settings > button,
+  .reader-settings > .dropdown.icon-select > summary {
+    width: 30px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .reader-settings > .dropdown {
+    height: 36px;
+  }
 }
 .reader-settings .reader-typography > .dropdown-panel {
   left: 50%;
@@ -2046,6 +2102,7 @@ small {
   transform: translateX(-50%);
   width: min(300px, calc(100vw - 32px));
   max-height: min(460px, 65dvh);
+  overflow: visible;
   padding: 16px;
   display: grid;
   gap: 12px;
@@ -2061,7 +2118,11 @@ small {
   background: color-mix(in srgb, var(--ink) 4%, var(--paper));
 }
 .reader-settings .typography-options .dropdown-panel {
-  position: static;
+  position: absolute;
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
   transform: none;
   width: 100%;
   min-width: 0;
@@ -2070,6 +2131,14 @@ small {
   border-radius: 12px;
   box-shadow: inset 0 1px 4px #0001;
   transform-origin: top center;
+}
+@keyframes reader-page-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 @keyframes reader-glass-in {
   from {
@@ -2084,6 +2153,7 @@ small {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .reader-viewport,
   .reader-settings,
   .reader-settings *,
   .canvas-navigation button {
@@ -2569,7 +2639,6 @@ a.wordmark {
 .main:has(.reader-immersive) > .topbar,
 .main:has(.reader-immersive) > .notice,
 .app-shell:has(.reader-immersive) > .sidebar,
-.reader-immersive .canvas-navigation,
 .reader-immersive > .reader-back {
   display: none;
 }

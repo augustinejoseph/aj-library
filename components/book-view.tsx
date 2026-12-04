@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ThemePicker, type Theme } from "./theme-picker";
+import { type Theme } from "./theme-picker";
 import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
@@ -9,7 +9,7 @@ import { ReaderCanvas } from "./reader-canvas";
 import { ModelPicker } from "./model-picker";
 import {
   BookOpen,
-  Type,
+  Menu,
   Baseline,
   PaintBucket,
   ALargeSmall,
@@ -613,100 +613,10 @@ export function BookView({
                 </button>
               )}
             </div>
-            {tab === "read" && (
-              <aside className="contents-panel">
-                <Dropdown
-                  className="contents-menu"
-                  label="Contents"
-                  summary={
-                    <>
-                      <BookOpen size={16} />
-                      <span>{section?.chapter || "Contents"}</span>
-                      <ChevronRight size={16} />
-                    </>
-                  }
-                >
-                  <div className="chapter-list">
-                    {source?.sections
-                      .filter(
-                        (s, i, a) => i === 0 || s.chapter !== a[i - 1].chapter,
-                      )
-                      .map((s) => (
-                        <button
-                          key={s.id}
-                          className={
-                            section?.chapter === s.chapter ? "active" : ""
-                          }
-                          onClick={(e) => {
-                            const menu = e.currentTarget.closest("details");
-                            if (menu) menu.open = false;
-                            void work(() =>
-                              navigate(source.sections.indexOf(s)),
-                            );
-                          }}
-                        >
-                          {s.chapter}
-                        </button>
-                      ))}
-                  </div>
-                </Dropdown>
-              </aside>
-            )}
           </div>
           {tab === "read" && (
             <div className="reading-layout">
               <div className="reader-column">
-                <div className="reader-controls">
-                  <button
-                    aria-label="Previous section"
-                    disabled={page <= 0 || busy}
-                    onClick={() => work(() => navigate(page - 1))}
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <label>
-                    Section{" "}
-                    <input
-                      aria-label="Section number"
-                      type="number"
-                      min={1}
-                      max={source?.sections.length || 1}
-                      value={page + 1}
-                      onChange={(e) => {
-                        const n = Number(e.target.value);
-                        if (n >= 1 && n <= (source?.sections.length || 1))
-                          void work(() => navigate(n - 1));
-                      }}
-                    />{" "}
-                    / {source?.sections.length || "…"}
-                  </label>
-                  <button
-                    aria-label="Next section"
-                    disabled={
-                      !source || page >= source.sections.length - 1 || busy
-                    }
-                    onClick={() => work(() => navigate(page + 1))}
-                  >
-                    <ChevronRight size={18} />
-                  </button>
-                  {book.format !== "pdf" && (
-                    <div className="text-size-control">
-                      <SelectDropdown
-                        icon={<Type size={18} />}
-                        label="Text size"
-                        value={String(fontSize)}
-                        onChange={(value) => setFontSize(Number(value))}
-                        options={[
-                          { value: "17", label: "Small" },
-                          { value: "19", label: "Medium" },
-                          { value: "23", label: "Large" },
-                          { value: "28", label: "Extra large" },
-                        ]}
-                      />
-                    </div>
-                  )}
-                  <ThemePicker value={theme} onChange={onThemeChange} compact />
-                </div>
                 {!section ? (
                   <p>Loading reader…</p>
                 ) : (
@@ -727,6 +637,82 @@ export function BookView({
                     }}
                     controls={controls}
                     onToggle={toggleControls}
+                    sections={
+                      <Dropdown
+                        className="icon-select reader-sections"
+                        label="Contents"
+                        summary={<Menu size={20} />}
+                      >
+                        <div className="dropdown-panel reader-section-options">
+                          <div className="reader-section-navigation">
+                            <button
+                              aria-label="Previous section"
+                              disabled={page <= 0 || busy}
+                              onClick={() => work(() => navigate(page - 1))}
+                            >
+                              <ChevronLeft size={18} />
+                            </button>
+                            <label>
+                              Section{" "}
+                              <input
+                                aria-label="Section number"
+                                type="number"
+                                min={1}
+                                max={source?.sections.length || 1}
+                                value={page + 1}
+                                onChange={(e) => {
+                                  const n = Number(e.target.value);
+                                  if (
+                                    n >= 1 &&
+                                    n <= (source?.sections.length || 1)
+                                  )
+                                    void work(() => navigate(n - 1));
+                                }}
+                              />{" "}
+                              / {source?.sections.length || "…"}
+                            </label>
+                            <button
+                              aria-label="Next section"
+                              disabled={
+                                !source ||
+                                page >= source.sections.length - 1 ||
+                                busy
+                              }
+                              onClick={() => work(() => navigate(page + 1))}
+                            >
+                              <ChevronRight size={18} />
+                            </button>
+                          </div>
+                          <div className="chapter-list">
+                            {source?.sections
+                              .filter(
+                                (s, i, a) =>
+                                  i === 0 || s.chapter !== a[i - 1].chapter,
+                              )
+                              .map((s) => (
+                                <button
+                                  key={s.id}
+                                  className={
+                                    section?.chapter === s.chapter
+                                      ? "active"
+                                      : ""
+                                  }
+                                  onClick={(e) => {
+                                    const menu =
+                                      e.currentTarget.closest("details");
+                                    if (menu) menu.open = false;
+                                    void work(() =>
+                                      navigate(source.sections.indexOf(s)),
+                                    );
+                                  }}
+                                >
+                                  {s.chapter}
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      </Dropdown>
+                    }
                     settings={
                       <>
                         <SelectDropdown
@@ -755,7 +741,7 @@ export function BookView({
                           ]}
                         />
                         <SelectDropdown
-                          label="Fullscreen text size"
+                          label="Text size"
                           icon={<ALargeSmall size={20} />}
                           value={String(fontSize)}
                           onChange={(value) => setFontSize(Number(value))}

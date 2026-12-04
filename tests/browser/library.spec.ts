@@ -252,13 +252,19 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   await expect(page.locator(".reflow")).toContainText(
     "Practice strengthens recall",
   );
-  await expect(page.locator(".contents-menu")).not.toHaveAttribute("open", "");
-  await page.locator(".contents-menu summary").click();
+  await expect(page.locator(".reader-sections")).not.toHaveAttribute(
+    "open",
+    "",
+  );
+  await page.locator(".reader-sections summary").click();
   await page
     .locator(".chapter-list")
     .getByRole("button", { name: "Learning through practice" })
     .click();
-  await expect(page.locator(".contents-menu")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".reader-sections")).not.toHaveAttribute(
+    "open",
+    "",
+  );
   await toggleActions(page);
   await expect(
     page.getByRole("button", { name: "Edit details", exact: true }),
@@ -337,7 +343,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await openBook(page);
   const reader = page.getByRole("region", { name: "Book reader" });
   await expect(reader).toBeVisible();
-  await expect(page.locator(".canvas-navigation span")).not.toHaveText(
+  await expect(page.locator(".canvas-navigation > span")).not.toHaveText(
     "Page 1 of 1",
   );
   const bounds = await reader.boundingBox();
@@ -348,12 +354,12 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     ),
   ).toBe(true);
   await page.getByRole("button", { name: "Next page", exact: true }).click();
-  await expect(page.locator(".canvas-navigation span")).toContainText(
+  await expect(page.locator(".canvas-navigation > span")).toContainText(
     "Page 2 of",
   );
   await reader.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".canvas-navigation span")).toContainText(
+  await expect(page.locator(".canvas-navigation > span")).toContainText(
     "Page 3 of",
   );
   await page.locator(".reader-viewport").dblclick();
@@ -376,7 +382,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   ).toBeVisible();
   await reader.hover();
   await page.mouse.wheel(0, 120);
-  await expect(page.locator(".canvas-navigation span")).toContainText(
+  await expect(page.locator(".canvas-navigation > span")).toContainText(
     "Page 4 of",
   );
   await page.screenshot({
@@ -403,9 +409,10 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
       new TouchEvent("touchend", { bubbles: true, changedTouches: [end] }),
     );
   });
-  await expect(page.locator(".canvas-navigation span")).toContainText(
+  await expect(page.locator(".canvas-navigation > span")).toContainText(
     "Page 5 of",
   );
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
   await page.getByRole("button", { name: "Next section", exact: true }).click();
   await expect(page.locator(".reflow")).toContainText(
     "The next chapter begins here.",
@@ -413,17 +420,19 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await page
     .getByRole("button", { name: "Previous page", exact: true })
     .click();
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
   await expect(
     page.getByRole("spinbutton", { name: "Section number" }),
   ).toHaveValue("1");
-  const label = await page.locator(".canvas-navigation span").innerText();
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  const label = await page.locator(".canvas-navigation > span").innerText();
   const pages = label.match(/Page (\d+) of (\d+)/)!;
   expect(pages[1]).toBe(pages[2]);
   await toggleActions(page);
   await page
     .getByRole("button", { name: "Reset progress", exact: true })
     .click();
-  await expect(page.locator(".canvas-navigation span")).toContainText(
+  await expect(page.locator(".canvas-navigation > span")).toContainText(
     "Page 1 of",
   );
 });
@@ -439,17 +448,16 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   await page.locator(".library-tools").click();
   await expect(categories).not.toHaveAttribute("open", "");
   await openBook(page);
-  const contents = page.locator(".contents-menu");
+  const contents = page.locator(".reader-sections");
   await contents.locator("summary").click();
-  await page.locator(".canvas-navigation span").click();
+  await page.locator(".canvas-navigation > span").click();
   await expect(contents).not.toHaveAttribute("open", "");
   await page.getByRole("button", { name: "Text size", exact: true }).click();
   await page.getByRole("button", { name: "Large", exact: true }).click();
   await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
-  await expect(page.locator(".text-size-control details")).not.toHaveAttribute(
-    "open",
-    "",
-  );
+  await expect(
+    page.getByRole("button", { name: "Text size", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
   const bookmark = page.getByRole("button", { name: "Bookmark", exact: true });
   await expect(bookmark).toHaveCSS("color", "rgb(138, 150, 144)");
   await toggleActions(page);
@@ -784,7 +792,7 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
   }
   await viewport.click();
   const settings = page.getByRole("group", {
-    name: "Fullscreen reading settings",
+    name: "Reading controls",
   });
   await expect(settings).toBeVisible();
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
@@ -799,15 +807,11 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
   await settings.getByRole("button", { name: "Paper", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
   await settings
-    .getByRole("button", { name: "Fullscreen text size", exact: true })
+    .getByRole("button", { name: "Text size", exact: true })
     .click();
   await settings.getByRole("button", { name: "Large", exact: true }).click();
   await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
-  await settings
-    .getByRole("button", { name: "Hide reading settings", exact: true })
-    .click();
-  await expect(settings).toBeHidden();
-  await viewport.click();
+  await expect(settings).toBeVisible();
   await settings
     .getByRole("button", { name: "Exit fullscreen", exact: true })
     .click();
@@ -840,9 +844,9 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
   await viewport.dblclick();
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   const settings = page.getByRole("group", {
-    name: "Fullscreen reading settings",
+    name: "Reading controls",
   });
-  await expect(settings).toBeHidden();
+  await expect(settings).toBeVisible();
   // Separate the next single tap from the double tap that entered fullscreen.
   await expect
     .poll(() => page.evaluate(() => !!document.fullscreenElement))
@@ -920,9 +924,6 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
   await settings
     .getByRole("button", { name: "Typography", exact: true })
     .click();
-  await settings
-    .getByRole("button", { name: "Hide reading settings", exact: true })
-    .click();
   await page.screenshot({
     path: "/tmp/aj-library-reflow.png",
     animations: "disabled",
@@ -950,7 +951,7 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   ).toHaveText("");
   for (const mode of ["Dark", "Paper", "White", "AMOLED"]) {
     await page
-      .getByRole("button", { name: "Reading theme", exact: true })
+      .getByRole("button", { name: "Background color", exact: true })
       .click();
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute(
@@ -971,7 +972,7 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await dismissSidebar(page);
   await page.getByRole("button", { name: "Hide reader controls" }).click();
   await expect(page.locator(".topbar")).toBeHidden();
-  await expect(page.locator(".canvas-navigation")).toBeHidden();
+  await expect(page.locator(".canvas-navigation")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => !!document.fullscreenElement))
     .toBe(true);
@@ -1054,7 +1055,7 @@ test("sidebar selections close it and reader dropdowns consume outside taps", as
       bounds!.x + bounds!.width / 2,
       bounds!.y + bounds!.height / 2,
     );
-    await expect(page.locator(".reader-toolbar details[open]")).toHaveCount(0);
+    await expect(page.locator(".book-detail details[open]")).toHaveCount(0);
     await expect(bookmark).toBeVisible();
     await expect(bookmark.locator("svg")).toHaveAttribute("fill", "none");
   }
@@ -1183,15 +1184,14 @@ test("PDF rendering survives an offline reload after saving the book", async ({
   const contents = await page
     .getByRole("button", { name: "Contents", exact: true })
     .boundingBox();
-  expect(view!.y).toBeCloseTo(contents!.y, 1);
-  expect(view!.height).toBe(contents!.height);
+  expect(contents!.y).toBeGreaterThan(view!.y);
   await expect(page.locator(".reader-toolbar")).toHaveCSS(
     "border-bottom-width",
     "0px",
   );
   const toolbar = await page.locator(".reader-toolbar").boundingBox();
-  const controls = await page.locator(".reader-controls").boundingBox();
-  expect(controls!.y - toolbar!.y - toolbar!.height).toBeLessThanOrEqual(1);
+  const controls = await page.locator(".reader-settings").boundingBox();
+  expect(controls!.y).toBeGreaterThan(toolbar!.y + toolbar!.height);
   for (const [mode, expected] of [
     ["Dark", [32, 37, 38]],
     ["Paper", [250, 241, 223]],
@@ -1199,7 +1199,7 @@ test("PDF rendering survives an offline reload after saving the book", async ({
     ["White", [255, 255, 255]],
   ] as const) {
     await page
-      .getByRole("button", { name: "Reading theme", exact: true })
+      .getByRole("button", { name: "Background color", exact: true })
       .click();
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect
@@ -1234,3 +1234,80 @@ test("PDF rendering survives an offline reload after saving the book", async ({
   );
   await expect(page.getByText(/PDF preview unavailable/)).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`reader pill keeps its order and height in both modes at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockLibrary(page);
+    await page.goto("/");
+    await openBook(page);
+    const pill = page.getByRole("group", { name: "Reading controls" });
+    const order = () =>
+      pill
+        .locator(":scope > button, :scope > details > summary")
+        .evaluateAll((elements) =>
+          elements.map((element) => element.getAttribute("aria-label")),
+        );
+    const expected = [
+      "Contents",
+      "Previous page",
+      "Next page",
+      "Text color",
+      "Background color",
+      "Text size",
+      "Typography",
+      "Hide reader controls",
+    ];
+    await expect.poll(order).toEqual(expected);
+    for (const fullscreen of [false, true]) {
+      if (fullscreen)
+        await pill
+          .getByRole("button", { name: "Hide reader controls" })
+          .click();
+      await expect(pill).toBeVisible();
+      await expect
+        .poll(order)
+        .toEqual([
+          ...expected.slice(0, -1),
+          fullscreen ? "Exit fullscreen" : "Hide reader controls",
+        ]);
+      const before = (await pill.boundingBox())!;
+      const pillHeight = await pill.evaluate(
+        (element) => (element as HTMLElement).offsetHeight,
+      );
+      expect(before.x).toBeGreaterThanOrEqual(0);
+      expect(before.x + before.width).toBeLessThanOrEqual(width);
+      await pill.getByRole("button", { name: "Contents", exact: true }).click();
+      await expect(
+        pill.getByRole("spinbutton", { name: "Section number" }),
+      ).toBeVisible();
+      await pill.getByRole("button", { name: "Contents", exact: true }).click();
+      await pill
+        .getByRole("button", { name: "Typography", exact: true })
+        .click();
+      const typographyHeight = await pill
+        .locator(".typography-options")
+        .evaluate((element) => (element as HTMLElement).offsetHeight);
+      await pill
+        .getByRole("button", { name: "Reading font", exact: true })
+        .click();
+      await expect(
+        pill.getByRole("button", { name: "Literata", exact: true }),
+      ).toBeVisible();
+      expect(
+        await pill.evaluate((element) => (element as HTMLElement).offsetHeight),
+      ).toBe(pillHeight);
+      expect(
+        await pill
+          .locator(".typography-options")
+          .evaluate((element) => (element as HTMLElement).offsetHeight),
+      ).toBe(typographyHeight);
+      await pill.getByRole("button", { name: "Literata", exact: true }).click();
+      await pill
+        .getByRole("button", { name: "Typography", exact: true })
+        .click();
+    }
+  });
+}

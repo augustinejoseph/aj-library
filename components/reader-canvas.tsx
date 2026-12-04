@@ -1,12 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Maximize2,
-  Minimize2,
-  X,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
 
 export function ReaderCanvas({
   children,
@@ -20,6 +14,7 @@ export function ReaderCanvas({
   target,
   busy,
   settings,
+  sections,
 }: {
   children: React.ReactNode;
   location: string;
@@ -32,6 +27,7 @@ export function ReaderCanvas({
   target?: string;
   busy: boolean;
   settings: React.ReactNode;
+  sections: React.ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(0);
@@ -41,7 +37,7 @@ export function ReaderCanvas({
   const swipe = useRef(0);
   const centerTap = useRef(0);
   const restored = useRef(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const animateTurn = useRef(false);
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -76,7 +72,17 @@ export function ReaderCanvas({
 
   useEffect(() => {
     const element = viewport.current;
-    if (element) element.scrollLeft = position * (element.clientWidth + 32);
+    if (element) {
+      element.scrollTo({
+        left: position * (element.clientWidth + 32),
+        behavior:
+          animateTurn.current &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "smooth"
+            : "instant",
+      });
+      animateTurn.current = false;
+    }
     if (restored.current)
       localStorage.setItem(`reader-page:${location}`, String(position));
   }, [position, count, location, children]);
@@ -100,7 +106,7 @@ export function ReaderCanvas({
 
   function turn(direction: number) {
     centerTap.current = 0;
-    setSettingsOpen(false);
+    animateTurn.current = true;
     if (direction < 0 && position > 0) setPosition(position - 1);
     else if (direction > 0 && position < count - 1) setPosition(position + 1);
     else if ((direction < 0 && previous) || (direction > 0 && next))
@@ -184,13 +190,10 @@ export function ReaderCanvas({
             if (centerTap.current && now - centerTap.current < 350) {
               centerTap.current = 0;
               window.getSelection()?.removeAllRanges();
-              setSettingsOpen(false);
               onToggle();
               return;
             }
             centerTap.current = now;
-            if (!controls && !window.getSelection()?.toString())
-              setSettingsOpen((open) => !open);
             return;
           }
           if (!controls && !window.getSelection()?.toString())
@@ -199,30 +202,12 @@ export function ReaderCanvas({
       >
         {children}
       </div>
-      {!controls && settingsOpen && (
-        <div
-          className="reader-settings"
-          role="group"
-          aria-label="Fullscreen reading settings"
-        >
-          {settings}
-          <button
-            aria-label="Exit fullscreen"
-            onClick={onToggle}
-            title="Exit fullscreen"
-          >
-            <Minimize2 size={18} />
-          </button>
-          <button
-            aria-label="Hide reading settings"
-            onClick={() => setSettingsOpen(false)}
-            title="Hide reading settings"
-          >
-            <X size={18} />
-          </button>
-        </div>
-      )}
-      <footer className="canvas-navigation">
+      <footer
+        className="reader-settings canvas-navigation"
+        role="group"
+        aria-label="Reading controls"
+      >
+        {sections}
         <button
           aria-label="Previous page"
           disabled={position === 0 && (!previous || busy)}
@@ -234,19 +219,19 @@ export function ReaderCanvas({
           Page {position + 1} of {count}
         </span>
         <button
-          aria-label={
-            controls ? "Hide reader controls" : "Show reader controls"
-          }
-          onClick={onToggle}
-        >
-          <Maximize2 size={16} />
-        </button>
-        <button
           aria-label="Next page"
           disabled={position === count - 1 && (!next || busy)}
           onClick={() => turn(1)}
         >
           <ChevronRight size={18} />
+        </button>
+        {settings}
+        <button
+          aria-label={controls ? "Hide reader controls" : "Exit fullscreen"}
+          title={controls ? "Fullscreen" : "Exit fullscreen"}
+          onClick={onToggle}
+        >
+          {controls ? <Maximize2 size={18} /> : <Minimize2 size={18} />}
         </button>
       </footer>
     </div>

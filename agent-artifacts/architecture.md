@@ -24,7 +24,7 @@ The client reads pathname/search through Next's navigation hooks. Internal navig
 
 ## Fullscreen, typography and offline fonts
 
-`BookView` owns reading appearance and native fullscreen requests. It listens for fullscreen exit to restore controls, and releases fullscreen when leaving the book or tab. `ReaderCanvas` owns tap zones, swipe handling and pill visibility. Native fullscreen requests ask to hide navigation UI; unsupported or rejected requests retain the CSS immersive view. Device-bar behavior remains browser-dependent.
+`BookView` owns reading appearance and native fullscreen requests. It listens for fullscreen exit to restore controls, and releases fullscreen when leaving the book or tab. `ReaderCanvas` owns tap zones, swipe handling and smooth page turns. Its bottom pill stays visible in both modes, with sections first, followed by page navigation, appearance settings and fullscreen. Dropdowns float above the fixed-height pill; nested typography menus also leave their parent height unchanged. Reduced-motion preferences disable scrolling and entrance animations. Native fullscreen requests ask to hide navigation UI; unsupported or rejected requests retain the CSS immersive view. Device-bar behavior remains browser-dependent.
 
 Font, text color, size and spacing choices live in book-view React state. Appearance changes affect DOM text and pagination; they are not synchronized reading preferences or persisted across reloads. Theme changes reuse the existing app-wide theme picker behavior. PDF pages retain fixed typography.
 
