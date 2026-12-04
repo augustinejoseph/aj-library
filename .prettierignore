@@ -1,0 +1,24 @@
+.git/
+node_modules/
+.next/
+out/
+dist/
+.env*
+.vercel/
+.local/
+.venv/
+venv/
+coverage/
+htmlcov/
+test-results/
+playwright-report/
+blob-report/
+.swc/
+.workflow-data/
+app/.well-known/workflow/
+public/pdf.worker.min.mjs
+package-lock.json
+next-env.d.ts
+vendor/
+# Applied migrations and snapshots must keep their checksums.
+drizzle/

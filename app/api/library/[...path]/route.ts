@@ -1,0 +1,425 @@
+import { auth, ownerId } from "@/auth";
+import { allowed, sameOrigin } from "@/lib/access";
+import { db, sql as connection } from "@/lib/db";
+import { books, runs, attempts, settings } from "@/lib/schema";
+import { and, eq, desc, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { storage } from "@/lib/storage";
+import {
+  validateUpload,
+  mimeTypes,
+  mutationSchema,
+  applyMutation,
+  type ReadingState,
+} from "@/lib/model";
+import { sourceFor } from "@/lib/jobs";
+import { models, estimate, PROMPT_VERSION } from "@/lib/ai";
+import { signQuote, readQuote } from "@/lib/quotes";
+import { start } from "workflow/api";
+import { importBook, generateBook } from "@/workflows/books";
+export const runtime = "nodejs";
+export const maxDuration = 60;
+const uuid = z.string().uuid();
+async function launchImport(id: string) {
+  const job = await start(importBook, [id]);
+  await db()
+    .update(books)
+    .set({ workflowId: job.runId })
+    .where(eq(books.id, id));
+}
+async function handle(
+  req: Request,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  try {
+    const session = await auth();
+    if (!allowed(session?.user?.email))
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    if (req.method !== "GET" && !sameOrigin(req))
+      return Response.json({ error: "Invalid origin" }, { status: 403 });
+    const owner = ownerId(session!.user!.email!),
+      p = (await params).path,
+      method = req.method;
+    if (p[0] === "models" && method === "GET")
+      return Response.json(await models());
+    if (p[0] === "settings") {
+      if (method === "GET") {
+        const [row] = await db()
+          .select()
+          .from(settings)
+          .where(eq(settings.owner, owner));
+        return Response.json({
+          model:
+            row?.model || process.env.OPENROUTER_MODEL || "openai/gpt-4.1-mini",
+        });
+      }
+      if (method === "PUT") {
+        const data = z
+          .object({ model: z.string().min(1).max(200) })
+          .parse(await req.json());
+        await db()
+          .insert(settings)
+          .values({ owner, ...data })
+          .onConflictDoUpdate({ target: settings.owner, set: data });
+        return Response.json(data);
+      }
+    }
+    if (p[0] !== "books")
+      return Response.json({ error: "Not found" }, { status: 404 });
+    if (p.length === 1) {
+      if (method === "GET")
+        return Response.json(
+          await db()
+            .select()
+            .from(books)
+            .where(eq(books.owner, owner))
+            .orderBy(desc(books.createdAt)),
+        );
+      if (method === "POST") {
+        const data = z
+          .object({
+            name: z.string().min(1).max(300),
+            size: z.number().int(),
+            hash: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .parse(await req.json());
+        const format = validateUpload(
+          data.name,
+          data.size,
+          Number(process.env.MAX_UPLOAD_BYTES || 104857600),
+        );
+        const id = crypto.randomUUID(),
+          key = `books/${id}/original.${format}`;
+        const [book] = await db()
+          .insert(books)
+          .values({
+            id,
+            key,
+            owner,
+            hash: data.hash,
+            title: data.name.replace(/\.[^.]+$/, ""),
+            format,
+            size: data.size,
+          })
+          .onConflictDoNothing()
+          .returning();
+        const existing =
+          book ||
+          (
+            await db()
+              .select()
+              .from(books)
+              .where(and(eq(books.owner, owner), eq(books.hash, data.hash)))
+          )[0];
+        if (existing.status !== "uploading")
+          return Response.json({ book: existing, duplicate: true });
+        return Response.json({
+          book: existing,
+          uploadUrl: await storage.upload(
+            existing.key,
+            mimeTypes[existing.format as keyof typeof mimeTypes],
+            existing.size,
+          ),
+          mime: mimeTypes[format],
+        });
+      }
+    }
+    const id = uuid.parse(p[1]);
+    const [book] = await db()
+      .select()
+      .from(books)
+      .where(and(eq(books.id, id), eq(books.owner, owner)));
+    if (!book)
+      return Response.json({ error: "Book not found" }, { status: 404 });
+    if (p.length === 2) {
+      if (method === "GET") return Response.json(book);
+      if (method === "PATCH") {
+        const data = z
+          .object({
+            title: z.string().trim().min(1).max(300),
+            author: z.string().trim().max(300),
+            categories: z.array(z.string().trim().min(1).max(60)).max(30),
+          })
+          .parse(await req.json());
+        await db()
+          .update(books)
+          .set({ ...data, categories: [...new Set(data.categories)] })
+          .where(eq(books.id, id));
+        return Response.json({ ok: true });
+      }
+    }
+    if (p[2] === "finalize" && method === "POST") {
+      if (book.status !== "uploading")
+        return Response.json({ book, duplicate: true });
+      const head = await storage.head(book.key);
+      if (head.ContentLength !== book.size) {
+        await storage.remove(book.key);
+        throw new Error("Uploaded size differs from the declared size");
+      }
+      const [claimed] = await db()
+        .update(books)
+        .set({ status: "queued", error: null })
+        .where(and(eq(books.id, id), eq(books.status, "uploading")))
+        .returning();
+      if (claimed)
+        try {
+          await launchImport(id);
+        } catch (error) {
+          await db()
+            .update(books)
+            .set({
+              status: "failed",
+              error: "Could not enqueue extraction; retry import.",
+            })
+            .where(eq(books.id, id));
+          throw error;
+        }
+      return Response.json({ ok: true });
+    }
+    if (p[2] === "cancel-import" && method === "POST") {
+      await db()
+        .update(books)
+        .set({
+          status: "cancelled",
+          error:
+            "Remaining extraction was cancelled. The original file is preserved.",
+        })
+        .where(
+          and(
+            eq(books.id, id),
+            inArray(books.status, ["queued", "extracting", "converting"]),
+          ),
+        );
+      return Response.json({ ok: true });
+    }
+    if (p[2] === "retry-import" && method === "POST") {
+      const [claimed] = await db()
+        .update(books)
+        .set({ status: "queued", error: null })
+        .where(
+          and(eq(books.id, id), inArray(books.status, ["failed", "cancelled"])),
+        )
+        .returning();
+      if (!claimed)
+        throw new Error("Only a failed or cancelled import can be retried");
+      try {
+        await launchImport(id);
+      } catch (error) {
+        await db()
+          .update(books)
+          .set({ status: "failed", error: "Could not enqueue extraction" })
+          .where(eq(books.id, id));
+        throw error;
+      }
+      return Response.json({ ok: true });
+    }
+    if (p[2] === "source" && method === "GET")
+      return Response.json({
+        url: await storage.read(`books/${id}/source.json`),
+      });
+    if (p[2] === "file" && method === "GET") {
+      const kind = new URL(req.url).searchParams.get("kind");
+      const key =
+        kind === "cover"
+          ? `books/${id}/cover.png`
+          : kind === "converted" && book.format === "mobi"
+            ? `books/${id}/converted.epub`
+            : book.key;
+      return Response.json({ url: await storage.read(key) });
+    }
+    if (p[2] === "estimate" && method === "POST") {
+      if (book.status !== "ready")
+        throw new Error("Wait for book extraction to complete");
+      const { model } = z
+        .object({ model: z.string().min(1).max(200) })
+        .parse(await req.json());
+      const selected = (await models()).find((m) => m.id === model);
+      if (!selected)
+        throw new Error("Choose an available model with published pricing");
+      const source = await sourceFor(id),
+        e = estimate(source, selected);
+      const quote = {
+        bookId: id,
+        model,
+        sourceVersion: source.version,
+        pricing: e.pricing,
+        estimate: { input: e.input, output: e.output, cost: e.cost },
+        total: e.total,
+        expires: Date.now() + 15 * 60000,
+      };
+      return Response.json({ ...quote, token: signQuote(quote) });
+    }
+    if (p[2] === "runs") {
+      if (p.length === 3 && method === "GET") {
+        const rows = await db()
+          .select()
+          .from(runs)
+          .where(eq(runs.bookId, id))
+          .orderBy(desc(runs.createdAt));
+        const usage = await db()
+          .select()
+          .from(attempts)
+          .innerJoin(runs, eq(attempts.runId, runs.id))
+          .where(eq(runs.bookId, id));
+        return Response.json(
+          rows.map((run) => ({
+            ...run,
+            attempts: usage
+              .filter((a) => a.attempts.runId === run.id)
+              .map((a) => a.attempts),
+          })),
+        );
+      }
+      if (p.length === 3 && method === "POST") {
+        const body = z
+          .object({ id: uuid, token: z.string().max(10000) })
+          .parse(await req.json());
+        const quote = readQuote(body.token);
+        if (quote.bookId !== id || quote.sourceVersion !== book.sourceVersion)
+          throw new Error("Estimate does not match this book");
+        const claimed = await connection().begin(async (tx) => {
+          await tx`select pg_advisory_xact_lock(hashtextextended(${id},0))`;
+          const [old] = await tx`select * from runs where id=${body.id}`;
+          if (old) {
+            if (old.bookId !== id) throw new Error("Run ID unavailable");
+            return false;
+          }
+          const [active] =
+            await tx`select id from runs where "bookId"=${id} and status in ('queued','running')`;
+          if (active)
+            throw new Error("This book already has a generation in progress");
+          await tx`insert into runs(id,"bookId",model,"sourceVersion","promptVersion",status,pricing,estimate,total) values(${body.id},${id},${quote.model},${quote.sourceVersion},${PROMPT_VERSION},'queued',${JSON.stringify(quote.pricing)}::jsonb,${JSON.stringify(quote.estimate)}::jsonb,${quote.total})`;
+          return true;
+        });
+        if (claimed)
+          try {
+            const job = await start(generateBook, [body.id]);
+            await db()
+              .update(runs)
+              .set({ workflowId: job.runId })
+              .where(eq(runs.id, body.id));
+          } catch (error) {
+            await db()
+              .update(runs)
+              .set({ status: "failed", error: "Could not enqueue generation" })
+              .where(eq(runs.id, body.id));
+            throw error;
+          }
+        return Response.json({ id: body.id });
+      }
+      const runId = uuid.parse(p[3]);
+      const [run] = await db()
+        .select()
+        .from(runs)
+        .where(and(eq(runs.id, runId), eq(runs.bookId, id)));
+      if (!run) throw new Error("Run not found");
+      if (p[4] === "cards" && method === "GET") {
+        if (run.status !== "done")
+          throw new Error("Card version is not complete");
+        return Response.json({
+          url: await storage.read(`books/${id}/versions/${runId}.json`),
+        });
+      }
+      if (p[4] === "activate" && method === "POST") {
+        if (run.status !== "done")
+          throw new Error("Only completed versions can be selected");
+        await db()
+          .update(books)
+          .set({ activeVersion: runId })
+          .where(eq(books.id, id));
+        return Response.json({ ok: true });
+      }
+      if (p[4] === "cancel" && method === "POST") {
+        await db()
+          .update(runs)
+          .set({ status: "cancelled" })
+          .where(and(eq(runs.id, runId), eq(runs.status, "running")));
+        await db()
+          .update(runs)
+          .set({ status: "cancelled" })
+          .where(and(eq(runs.id, runId), eq(runs.status, "queued")));
+        return Response.json({ ok: true });
+      }
+      if (p[4] === "retry" && method === "POST") {
+        if (run.status !== "failed")
+          throw new Error(
+            "Only failed runs can be retried; cancelled runs remain archived",
+          );
+        const claimed = await connection().begin(async (tx) => {
+          await tx`select pg_advisory_xact_lock(hashtextextended(${id},0))`;
+          const [active] =
+            await tx`select id from runs where "bookId"=${id} and status in ('queued','running')`;
+          if (active)
+            throw new Error(
+              "A generation is already in progress for this book",
+            );
+          const rows =
+            await tx`update runs set status='queued',error=null where id=${runId} and status='failed' returning id`;
+          return rows.length > 0;
+        });
+        if (claimed)
+          try {
+            const job = await start(generateBook, [runId]);
+            await db()
+              .update(runs)
+              .set({ workflowId: job.runId })
+              .where(eq(runs.id, runId));
+          } catch (error) {
+            await db()
+              .update(runs)
+              .set({ status: "failed", error: "Retry could not be queued" })
+              .where(eq(runs.id, runId));
+            throw error;
+          }
+        return Response.json({ ok: true });
+      }
+    }
+    if (p[2] === "sync") {
+      if (method === "GET") return Response.json(book.state);
+      if (method === "POST") {
+        const mutations = z
+          .array(mutationSchema)
+          .max(100)
+          .parse(await req.json());
+        const state = await connection().begin(async (tx) => {
+          const [row] =
+            await tx`select state from books where id=${id} and owner=${owner} for update`;
+          let state = row.state as ReadingState;
+          for (const m of mutations) {
+            const [receipt] =
+              await tx`select id,"bookId" from receipts where id=${m.id}`;
+            if (receipt) {
+              if (receipt.bookId !== id)
+                throw new Error("Mutation ID unavailable");
+              continue;
+            }
+            if (m.kind === "progress" && Date.parse(m.at) > Date.now() + 300000)
+              throw new Error(
+                "Device clock is ahead; correct it before syncing",
+              );
+            state = applyMutation(state, m);
+            await tx`insert into receipts(id,"bookId") values(${m.id},${id})`;
+          }
+          await tx`update books set state=${JSON.stringify(state)}::jsonb where id=${id}`;
+          return state;
+        });
+        return Response.json(state);
+      }
+    }
+    return Response.json({ error: "Not found" }, { status: 404 });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Request failed");
+    return Response.json(
+      {
+        error:
+          error instanceof z.ZodError
+            ? "Invalid request data"
+            : error instanceof Error
+              ? error.message
+              : "Request failed",
+      },
+      { status: 400 },
+    );
+  }
+}
+export { handle as GET, handle as POST, handle as PATCH, handle as PUT };

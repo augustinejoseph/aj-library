@@ -1,0 +1,1275 @@
+"use client";
+import { useEffect, useState } from "react";
+import {
+  BookOpen,
+  Layers,
+  Bookmark,
+  Download,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  FileText,
+  CloudOff,
+  Edit3,
+  X,
+} from "lucide-react";
+import {
+  api,
+  local,
+  fetchSource,
+  fetchCards,
+  cacheBook,
+  cacheVersion,
+  removeCache,
+  saveMutation,
+  sync,
+  type CachedBook,
+} from "@/lib/offline";
+import {
+  initialState,
+  type SectionCards,
+  type Source,
+  type Mutation,
+  type Annotation,
+} from "@/lib/model";
+import type { Run } from "@/lib/schema";
+import { PdfPage } from "./pdf-page";
+type Attempt = {
+  id: string;
+  status: string;
+  input: number | null;
+  output: number | null;
+  cost: string | null;
+  error: string | null;
+};
+type History = Run & { attempts: Attempt[] };
+type Quote = {
+  token: string;
+  model: string;
+  estimate: { input: number; output: number; cost: number };
+  total: number;
+};
+export function BookView({
+  book,
+  online,
+  onBack,
+  onChange,
+  onRefresh,
+  onError,
+}: {
+  book: CachedBook;
+  online: boolean;
+  onBack: () => void;
+  onChange: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onError: (error: string) => void;
+}) {
+  const [tab, setTab] = useState("read"),
+    [source, setSource] = useState<Source | undefined>(book.source),
+    [cards, setCards] = useState<SectionCards[]>(
+      book.activeVersion ? book.versions?.[book.activeVersion] || [] : [],
+    ),
+    [page, setPage] = useState(0),
+    [highlight, setHighlight] = useState<string>(),
+    [blob, setBlob] = useState<Blob>(),
+    [busy, setBusy] = useState(false),
+    [history, setHistory] = useState<History[]>([]),
+    [model, setModel] = useState("openai/gpt-4.1-mini"),
+    [modelOptions, setModelOptions] = useState<{ id: string; name: string }[]>(
+      [],
+    ),
+    [quote, setQuote] = useState<Quote>(),
+    [edit, setEdit] = useState(false),
+    [fontSize, setFontSize] = useState(19),
+    [cacheStatus, setCacheStatus] = useState(
+      book.cached ? "Saved offline" : "Preparing offline copy…",
+    ),
+    [note, setNote] = useState<{
+      target: string;
+      version: string;
+      id?: string;
+      text: string;
+      revision: number;
+    }>(),
+    [noteText, setNoteText] = useState("");
+  const [title, setTitle] = useState(book.title),
+    [author, setAuthor] = useState(book.author),
+    [categories, setCategories] = useState(book.categories.join(", "));
+  const version = book.activeVersion || "",
+    state = book.state || initialState();
+  async function work(action: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await action();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function historyRefresh() {
+    if (online) {
+      setHistory(await api<History[]>(`books/${book.id}/runs`));
+    }
+  }
+  useEffect(() => {
+    setTitle(book.title);
+    setAuthor(book.author);
+    setCategories(book.categories.join(", "));
+  }, [book.title, book.author, book.categories.join(",")]);
+  useEffect(() => {
+    setPage(
+      Math.max(
+        0,
+        Number(book.state.progress.original?.location?.replace("p", "")) - 1 ||
+          0,
+      ),
+    );
+    setSource(book.source);
+    setQuote(undefined);
+    setHighlight(undefined);
+    setBlob(undefined);
+    if (book.status !== "ready") return;
+    let alive = true;
+    (async () => {
+      try {
+        const db = await local();
+        let saved = book;
+        if (online) {
+          if (!book.source) {
+            const source = await fetchSource(book.id);
+            if (alive) setSource(source);
+          }
+          saved = await cacheBook(book);
+        }
+        if (!saved.source)
+          throw new Error(
+            "This book has not been saved offline. Open it while connected first.",
+          );
+        if (alive) {
+          setSource(saved.source);
+          setBlob(await db.get("assets", `${book.id}:original`));
+          setCacheStatus(
+            saved.cached ? "Saved offline" : "Offline copy incomplete",
+          );
+          await onChange();
+        }
+      } catch (e) {
+        if (alive) {
+          setCacheStatus("Offline copy incomplete");
+          onError(String(e));
+        }
+      }
+    })();
+    if (online) {
+      void historyRefresh().catch((e) => onError(String(e)));
+      void api<{ model: string }>("settings")
+        .then((s) => setModel(s.model))
+        .catch(() => {});
+      void api<{ id: string; name: string }[]>("models")
+        .then(setModelOptions)
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [book.id, book.status, online]);
+  useEffect(() => {
+    if (!version) {
+      setCards([]);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      try {
+        const cached = await (await local()).get("books", book.id);
+        let data = cached?.versions?.[version];
+        if (!data && online) {
+          data = await fetchCards(book.id, version);
+          await cacheVersion(book.id, version, data);
+        }
+        if (alive) setCards(data || []);
+      } catch (e) {
+        onError(String(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [book.id, version, online]);
+  useEffect(() => {
+    if (!online) return;
+    const timer = setInterval(() => {
+      void historyRefresh().catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [book.id, online]);
+  useEffect(() => {
+    if (tab === "cards" && state.progress[version]?.location) {
+      const id = state.progress[version].location;
+      document
+        .getElementById(`card-${id}`)
+        ?.scrollIntoView({ block: "center" });
+    }
+  }, [tab, version, cards]);
+  async function mutate(mutation: Mutation) {
+    await saveMutation(book.id, mutation);
+    await onChange();
+    if (online) {
+      await sync();
+      await onChange();
+    }
+  }
+  async function progress(
+    key: string,
+    location: string,
+    furthest: number,
+    completed: string[] = [],
+    finished = false,
+    reset = false,
+  ) {
+    const now = new Date().toISOString();
+    await mutate({
+      id: crypto.randomUUID(),
+      kind: "progress",
+      version: key,
+      epoch: reset
+        ? new Date(
+            Math.max(
+              Date.now(),
+              Date.parse(
+                state.progress[key]?.epoch || "1970-01-01T00:00:00.000Z",
+              ) + 1,
+            ),
+          ).toISOString()
+        : state.progress[key]?.epoch || "1970-01-01T00:00:00.000Z",
+      reset,
+      location,
+      furthest,
+      completed,
+      at: now,
+      finished,
+    });
+  }
+  async function navigate(index: number, target?: string) {
+    if (!source) return;
+    const next = Math.max(0, Math.min(source.sections.length - 1, index));
+    setPage(next);
+    setHighlight(target);
+    await progress(
+      "original",
+      source.sections[next].id,
+      (next + 1) / source.sections.length,
+    );
+  }
+  async function jump(id: string) {
+    const index =
+      source?.sections.findIndex((s) =>
+        s.paragraphs.some((p) => p.id === id),
+      ) ?? -1;
+    if (index >= 0) {
+      setTab("read");
+      await navigate(index, id);
+      setTimeout(
+        () =>
+          document
+            .getElementById(`source-${id}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        100,
+      );
+    }
+  }
+  function openNote(target: string, key: string, old?: Annotation) {
+    setNote({
+      target,
+      version: key,
+      id: old?.id,
+      text: old?.text || "",
+      revision: old?.revision || 0,
+    });
+    setNoteText(old?.text || "");
+  }
+  async function bookmark(target: string, key: string) {
+    const old = state.annotations.find(
+      (a) =>
+        a.kind === "bookmark" &&
+        a.target === target &&
+        a.version === key &&
+        !a.deleted,
+    );
+    await mutate({
+      id: crypto.randomUUID(),
+      kind: "bookmark",
+      annotationId: old?.id || crypto.randomUUID(),
+      version: key,
+      target,
+      text: "",
+      baseRevision: old?.revision || 0,
+      deleted: !!old,
+    });
+  }
+  async function download(converted = false) {
+    let file = blob;
+    if (converted || !file) {
+      if (!online) throw new Error("Original file is not cached");
+      const { url } = await api<{ url: string }>(
+        `books/${book.id}/file${converted ? "?kind=converted" : ""}`,
+      );
+      const r = await fetch(url);
+      if (!r.ok) throw new Error("Download failed");
+      file = await r.blob();
+    }
+    const url = URL.createObjectURL(file),
+      a = document.createElement("a");
+    a.href = url;
+    a.download = `${book.title}.${converted ? "epub" : book.format}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  const section = source?.sections[page];
+  const cardList = cards.flatMap((s) => s.cards);
+  const complete = state.progress[version]?.completed || [];
+  return (
+    <section className="book-detail">
+      <button className="back-link" onClick={onBack}>
+        <ChevronLeft size={16} />
+        Your library
+      </button>
+      <div className="detail-heading">
+        <div>
+          <p className="eyebrow">
+            {book.format.toUpperCase()} · {book.pageCount || "—"}{" "}
+            {book.format === "pdf" ? "PAGES" : "EXTRACTED SECTIONS"}
+          </p>
+          <h1>{book.title}</h1>
+          <p className="muted">{book.author}</p>
+          <div className="chips">
+            {book.categories.map((c) => (
+              <span className="badge" key={c}>
+                {c}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="actions">
+          <button onClick={() => setEdit(true)} disabled={!online}>
+            <Edit3 size={16} />
+            Edit details
+          </button>
+          <button onClick={() => work(() => download())}>
+            <Download size={16} />
+            Original
+          </button>
+        </div>
+      </div>
+      {book.status !== "ready" ? (
+        <div className="processing-state">
+          <FileText size={30} />
+          <h2>
+            {book.status === "cancelled"
+              ? "Import cancelled"
+              : book.status === "failed"
+                ? "Import needs attention"
+                : "Preparing your book"}
+          </h2>
+          <p>
+            {book.status === "uploading"
+              ? "Upload is incomplete. Add the same file again to resume."
+              : book.error ||
+                `Stage: ${book.status}. ${book.extractedPages || 0} / ${book.pageCount || "…"} sections extracted. Original file stays in your private storage.`}
+          </p>
+          {["queued", "extracting", "converting"].includes(book.status) && (
+            <button
+              disabled={!online || busy}
+              onClick={() =>
+                work(async () => {
+                  await api(`books/${book.id}/cancel-import`, {
+                    method: "POST",
+                  });
+                  await onRefresh();
+                })
+              }
+            >
+              Cancel remaining extraction
+            </button>
+          )}
+          {["failed", "cancelled"].includes(book.status) && (
+            <button
+              disabled={!online || busy}
+              className="primary"
+              onClick={() =>
+                work(async () => {
+                  await api(`books/${book.id}/retry-import`, {
+                    method: "POST",
+                  });
+                  await onRefresh();
+                })
+              }
+            >
+              Retry import
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="reader-toolbar">
+            <div className="tabs">
+              {[
+                { key: "read", label: "Read book", icon: BookOpen },
+                { key: "cards", label: "Idea cards", icon: Layers },
+                { key: "notes", label: "Notes & bookmarks", icon: Bookmark },
+                { key: "processing", label: "AI processing", icon: RefreshCw },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  className={tab === t.key ? "selected" : ""}
+                  onClick={() => setTab(t.key)}
+                >
+                  <t.icon size={16} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <small className="cache-status">
+              <CloudOff size={14} />
+              {cacheStatus}
+            </small>
+          </div>
+          {tab === "read" && (
+            <div className="reading-layout">
+              <aside className="chapter-list">
+                <p className="nav-label">CONTENTS</p>
+                {source?.sections
+                  .filter(
+                    (s, i, a) => i === 0 || s.chapter !== a[i - 1].chapter,
+                  )
+                  .map((s) => (
+                    <button
+                      key={s.id}
+                      className={section?.chapter === s.chapter ? "active" : ""}
+                      onClick={() =>
+                        work(() => navigate(source.sections.indexOf(s)))
+                      }
+                    >
+                      {s.chapter}
+                    </button>
+                  ))}
+                <div className="reading-progress">
+                  <strong>
+                    {Math.round((state.progress.original?.furthest || 0) * 100)}
+                    %
+                  </strong>
+                  <span>book progress</span>
+                  <button
+                    onClick={() =>
+                      work(() =>
+                        progress("original", section?.id || "p1", 1, [], true),
+                      )
+                    }
+                  >
+                    Mark book finished
+                  </button>
+                  <button
+                    onClick={() =>
+                      work(async () => {
+                        await progress("original", "p1", 0, [], false, true);
+                        setPage(0);
+                      })
+                    }
+                  >
+                    Reset book progress
+                  </button>
+                </div>
+              </aside>
+              <div className="reader-column">
+                <div className="reader-controls">
+                  <button
+                    aria-label="Previous section"
+                    disabled={page <= 0 || busy}
+                    onClick={() => work(() => navigate(page - 1))}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <label>
+                    Section{" "}
+                    <input
+                      aria-label="Section number"
+                      type="number"
+                      min={1}
+                      max={source?.sections.length || 1}
+                      value={page + 1}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        if (n >= 1 && n <= (source?.sections.length || 1))
+                          void work(() => navigate(n - 1));
+                      }}
+                    />{" "}
+                    / {source?.sections.length || "…"}
+                  </label>
+                  <button
+                    aria-label="Next section"
+                    disabled={
+                      !source || page >= source.sections.length - 1 || busy
+                    }
+                    onClick={() => work(() => navigate(page + 1))}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                  {book.format !== "pdf" && (
+                    <label>
+                      Text size
+                      <select
+                        value={fontSize}
+                        onChange={(e) => setFontSize(Number(e.target.value))}
+                      >
+                        <option value={17}>Small</option>
+                        <option value={19}>Medium</option>
+                        <option value={23}>Large</option>
+                        <option value={28}>Extra large</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+                <div className="mobile-reading-progress">
+                  <small>
+                    {Math.round((state.progress.original?.furthest || 0) * 100)}
+                    % book progress
+                  </small>
+                  <button
+                    onClick={() =>
+                      work(() =>
+                        progress("original", section?.id || "p1", 1, [], true),
+                      )
+                    }
+                  >
+                    Mark finished
+                  </button>
+                  <button
+                    onClick={() =>
+                      work(async () => {
+                        await progress("original", "p1", 0, [], false, true);
+                        setPage(0);
+                      })
+                    }
+                  >
+                    Reset progress
+                  </button>
+                </div>
+                {!section ? (
+                  <p>Loading reader…</p>
+                ) : (
+                  <>
+                    {section.warnings.length > 0 && (
+                      <details className="coverage-warning">
+                        <summary>
+                          Source inspection · {section.warnings.length} notices
+                        </summary>
+                        {section.warnings.map((w, i) => (
+                          <p key={i}>{w}</p>
+                        ))}
+                      </details>
+                    )}
+                    {book.format === "pdf" && blob && (
+                      <PdfPage
+                        blob={blob}
+                        section={section}
+                        highlight={highlight}
+                      />
+                    )}
+                    <article className="reflow" style={{ fontSize }}>
+                      <h2>{section.chapter}</h2>
+                      {book.format === "pdf" && (
+                        <p className="muted">
+                          Selectable text and passage tools · original page
+                          shown above
+                        </p>
+                      )}
+                      {section.paragraphs.map((p) => (
+                        <div
+                          key={p.id}
+                          id={`source-${p.id}`}
+                          className={`passage ${highlight === p.id ? "highlight" : ""}`}
+                        >
+                          {p.text && <p>{p.text}</p>}
+                          {p.image && (
+                            <figure>
+                              <img
+                                src={p.image}
+                                alt={`Original illustration in ${section.chapter}`}
+                              />
+                              <figcaption>
+                                Inspect this illustration; it is not analyzed by
+                                AI.
+                              </figcaption>
+                            </figure>
+                          )}
+                          <div className="passage-tools">
+                            <button
+                              onClick={() =>
+                                work(() => bookmark(p.id, "original"))
+                              }
+                            >
+                              <Bookmark
+                                size={14}
+                                fill={
+                                  state.annotations.some(
+                                    (a) =>
+                                      a.target === p.id &&
+                                      a.kind === "bookmark" &&
+                                      !a.deleted,
+                                  )
+                                    ? "currentColor"
+                                    : "none"
+                                }
+                              />
+                              Bookmark
+                            </button>
+                            <button onClick={() => openNote(p.id, "original")}>
+                              <Edit3 size={14} />
+                              Add note
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </article>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {tab === "cards" && (
+            <div className="cards-layout">
+              <div className="section-heading">
+                <div>
+                  <h2>Ideas worth keeping</h2>
+                  <p className="muted">
+                    {complete.length} / {cardList.length} cards read · opening a
+                    source does not complete a card.
+                  </p>
+                </div>
+                <button
+                  disabled={!version || busy}
+                  onClick={() =>
+                    work(() => progress(version, "", 0, [], false, true))
+                  }
+                >
+                  Reset card progress
+                </button>
+              </div>
+              <p className="coverage-warning">
+                Cards explain extracted text and may miss nuance. Visuals and
+                extraction gaps require source inspection.
+              </p>
+              {!version ? (
+                <div className="empty-state">
+                  <Layers size={35} />
+                  <h3>Your cards start here</h3>
+                  <p>
+                    Generate cards in AI processing, then select the completed
+                    version.
+                  </p>
+                  <button
+                    className="primary"
+                    onClick={() => setTab("processing")}
+                  >
+                    Open AI processing
+                  </button>
+                </div>
+              ) : (
+                cards.map((group, i) => (
+                  <section key={i} className="chapter-cards">
+                    <h3>
+                      {
+                        source?.sections.find((s) => s.id === group.sectionId)
+                          ?.chapter
+                      }{" "}
+                      · {group.sectionId}
+                    </h3>
+                    {group.gaps.map((gap, j) => (
+                      <p className="coverage-warning" key={j}>
+                        {gap}
+                      </p>
+                    ))}
+                    {group.cards.map((card) => (
+                      <article
+                        key={card.id}
+                        id={`card-${card.id}`}
+                        className={`idea-card ${complete.includes(card.id) ? "completed" : ""}`}
+                      >
+                        <div className="card-title">
+                          <h2>{card.title}</h2>
+                          <button
+                            aria-label="Bookmark card"
+                            onClick={() =>
+                              work(() => bookmark(card.id, version))
+                            }
+                          >
+                            <Bookmark
+                              size={18}
+                              fill={
+                                state.annotations.some(
+                                  (a) =>
+                                    a.target === card.id &&
+                                    a.kind === "bookmark" &&
+                                    !a.deleted,
+                                )
+                                  ? "currentColor"
+                                  : "none"
+                              }
+                            />
+                          </button>
+                        </div>
+                        <p>{card.idea}</p>
+                        <details>
+                          <summary>Explore the reasoning</summary>
+                          {[
+                            ["Arguments", card.arguments],
+                            ["Examples", card.examples],
+                            ["Caveats", card.caveats],
+                          ].map(([label, items]) => (
+                            <div key={label as string}>
+                              <h4>{label}</h4>
+                              {(items as string[]).length ? (
+                                <ul>
+                                  {(items as string[]).map((text, j) => (
+                                    <li key={j}>{text}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="muted">
+                                  No {String(label).toLowerCase()} in this card.
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </details>
+                        <div className="source-links">
+                          {card.sources.map((id) => (
+                            <button
+                              key={id}
+                              onClick={() =>
+                                work(async () => {
+                                  await progress(
+                                    version,
+                                    card.id,
+                                    state.progress[version]?.furthest || 0,
+                                  );
+                                  await jump(id);
+                                })
+                              }
+                            >
+                              <BookOpen size={14} />
+                              Read source · {id}
+                            </button>
+                          ))}
+                        </div>
+                        <footer>
+                          <button onClick={() => openNote(card.id, version)}>
+                            <Edit3 size={15} />
+                            Add note
+                          </button>
+                          <button
+                            className={
+                              complete.includes(card.id)
+                                ? "read-button"
+                                : "primary"
+                            }
+                            disabled={complete.includes(card.id)}
+                            onClick={() =>
+                              work(() =>
+                                progress(
+                                  version,
+                                  card.id,
+                                  (complete.length + 1) /
+                                    Math.max(1, cardList.length),
+                                  [card.id],
+                                ),
+                              )
+                            }
+                          >
+                            <Check size={16} />
+                            {complete.includes(card.id)
+                              ? "Read"
+                              : "Mark as read"}
+                          </button>
+                        </footer>
+                      </article>
+                    ))}
+                  </section>
+                ))
+              )}
+            </div>
+          )}
+          {tab === "notes" && (
+            <div className="notes-list">
+              <h2>Your notes & bookmarks</h2>
+              {!state.annotations.some((a) => !a.deleted) && (
+                <p className="muted">Save a passage or card to find it here.</p>
+              )}
+              {state.annotations
+                .filter((a) => !a.deleted)
+                .map((a) => (
+                  <article className="note-card" key={a.id}>
+                    <div className="section-heading">
+                      <span className="badge">
+                        {a.kind} ·{" "}
+                        {a.version === "original"
+                          ? "Book"
+                          : "Card version " + a.version.slice(0, 8)}
+                      </span>
+                      <button
+                        aria-label="Delete annotation"
+                        onClick={() =>
+                          work(() =>
+                            mutate({
+                              id: crypto.randomUUID(),
+                              kind: a.kind,
+                              annotationId: a.id,
+                              version: a.version,
+                              target: a.target,
+                              text: a.text,
+                              baseRevision: a.revision,
+                              deleted: true,
+                            }),
+                          )
+                        }
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    {a.conflictOf && (
+                      <p className="coverage-warning">
+                        Conflicting edit preserved as a separate copy.
+                      </p>
+                    )}
+                    <p className="note-text">{a.text || a.target}</p>
+                    <div className="actions">
+                      {a.version === "original" ? (
+                        <button onClick={() => work(() => jump(a.target))}>
+                          Open passage
+                        </button>
+                      ) : (
+                        <small>
+                          Source card: {a.target}. Select its version in AI
+                          processing.
+                        </small>
+                      )}
+                      {a.kind === "note" && (
+                        <button
+                          onClick={() => openNote(a.target, a.version, a)}
+                        >
+                          Edit note
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+            </div>
+          )}
+          {tab === "processing" && (
+            <div className="processing-panel">
+              <div className="generation-box">
+                <Layers size={26} />
+                <h2>Read deeper, one idea at a time.</h2>
+                <p>
+                  Chapter-led cards cover ideas, arguments, examples, and
+                  caveats. Every card links back to your book.
+                </p>
+                <label>
+                  OpenRouter model
+                  <input
+                    list="models"
+                    value={model}
+                    onChange={(e) => {
+                      setModel(e.target.value);
+                      setQuote(undefined);
+                    }}
+                  />
+                  <datalist id="models">
+                    {modelOptions.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </datalist>
+                </label>
+                <button
+                  className="primary"
+                  disabled={!online || busy || !model.trim()}
+                  onClick={() =>
+                    work(async () => {
+                      setQuote(
+                        await api<Quote>(`books/${book.id}/estimate`, {
+                          method: "POST",
+                          body: JSON.stringify({ model }),
+                        }),
+                      );
+                    })
+                  }
+                >
+                  Estimate generation
+                </button>
+                {quote && (
+                  <div className="estimate">
+                    <h3>Before you start</h3>
+                    <dl>
+                      <div>
+                        <dt>Input tokens</dt>
+                        <dd>≈ {quote.estimate.input.toLocaleString()}</dd>
+                      </div>
+                      <div>
+                        <dt>Output tokens</dt>
+                        <dd>≈ {quote.estimate.output.toLocaleString()}</dd>
+                      </div>
+                      <div>
+                        <dt>Estimated cost</dt>
+                        <dd>US${quote.estimate.cost.toFixed(4)}</dd>
+                      </div>
+                      <div>
+                        <dt>Processing sections</dt>
+                        <dd>{quote.total}</dd>
+                      </div>
+                    </dl>
+                    <p className="muted">
+                      Approximate token and cost estimates. Actual output and
+                      retries can increase cost. Vercel, database, and storage
+                      charges are separate. Estimate expires in 15 minutes.
+                    </p>
+                    <button
+                      className="primary"
+                      disabled={busy || !online}
+                      onClick={() =>
+                        work(async () => {
+                          await api(`books/${book.id}/runs`, {
+                            method: "POST",
+                            body: JSON.stringify({
+                              id: crypto.randomUUID(),
+                              token: quote.token,
+                            }),
+                          });
+                          setQuote(undefined);
+                          await historyRefresh();
+                        })
+                      }
+                    >
+                      Confirm and generate cards
+                    </button>
+                  </div>
+                )}
+              </div>
+              <h2>Generation history</h2>
+              {history.length === 0 && (
+                <p className="muted">
+                  No generations yet. Importing a book never starts AI
+                  automatically.
+                </p>
+              )}
+              {history.map((run) => {
+                const costs = run.attempts.filter((a) => a.cost !== null),
+                  unknown = run.attempts.length - costs.length;
+                return (
+                  <article className="run-card" key={run.id}>
+                    <div className="section-heading">
+                      <div>
+                        <h3>{run.model}</h3>
+                        <small>
+                          {new Date(run.createdAt).toLocaleString()} · version{" "}
+                          {run.id.slice(0, 8)}
+                        </small>
+                      </div>
+                      <span className="badge">{run.status}</span>
+                    </div>
+                    <p>
+                      {run.completed} / {run.total} processing sections
+                      completed
+                    </p>
+                    <div className="progress-track">
+                      <span
+                        style={{
+                          width: `${(run.completed / run.total) * 100}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="muted">
+                      Actual input:{" "}
+                      {run.attempts
+                        .reduce((n, a) => n + (a.input || 0), 0)
+                        .toLocaleString()}{" "}
+                      tokens · output:{" "}
+                      {run.attempts
+                        .reduce((n, a) => n + (a.output || 0), 0)
+                        .toLocaleString()}{" "}
+                      tokens
+                      {run.attempts.some(
+                        (a) => a.input === null || a.output === null,
+                      )
+                        ? " (some usage unavailable)"
+                        : ""}
+                      <br />
+                      Recorded cost: US$
+                      {costs.reduce((n, a) => n + Number(a.cost), 0).toFixed(4)}
+                      {unknown
+                        ? ` · ${unknown} attempt(s) with unavailable cost`
+                        : ""}{" "}
+                      · {run.attempts.length} attempts
+                      <br />
+                      Estimate: {run.estimate.input.toLocaleString()} input /{" "}
+                      {run.estimate.output.toLocaleString()} output tokens · US$
+                      {run.estimate.cost.toFixed(4)}
+                    </p>
+                    {run.error && <p className="error">{run.error}</p>}
+                    <div className="actions">
+                      {["queued", "running"].includes(run.status) && (
+                        <button
+                          disabled={!online || busy}
+                          onClick={() =>
+                            work(async () => {
+                              await api(
+                                `books/${book.id}/runs/${run.id}/cancel`,
+                                { method: "POST" },
+                              );
+                              await historyRefresh();
+                            })
+                          }
+                        >
+                          Cancel remaining work
+                        </button>
+                      )}
+                      {run.status === "failed" && (
+                        <button
+                          disabled={!online || busy}
+                          onClick={() =>
+                            work(async () => {
+                              await api(
+                                `books/${book.id}/runs/${run.id}/retry`,
+                                { method: "POST" },
+                              );
+                              await historyRefresh();
+                            })
+                          }
+                        >
+                          Retry unfinished sections
+                        </button>
+                      )}
+                      {run.status === "done" && (
+                        <button
+                          className="primary"
+                          disabled={!online || busy || version === run.id}
+                          onClick={() =>
+                            work(async () => {
+                              await api(
+                                `books/${book.id}/runs/${run.id}/activate`,
+                                { method: "POST" },
+                              );
+                              await onRefresh();
+                              setTab("cards");
+                            })
+                          }
+                        >
+                          {version === run.id
+                            ? "Selected version"
+                            : "Use this card version"}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+              <h2>Source coverage</h2>
+              <p className="muted">
+                A processing checklist, not a guarantee that every nuance is
+                preserved.
+              </p>
+              {source?.warnings.map((w, i) => (
+                <p key={i} className="coverage-warning">
+                  {w}
+                </p>
+              ))}
+              {source?.sections.map((s) => (
+                <details className="coverage-row" key={s.id}>
+                  <summary>
+                    {s.chapter} · {s.id} ·{" "}
+                    {s.paragraphs.some((p) => p.text)
+                      ? "Text extracted"
+                      : "No usable text"}
+                    {cards.some(
+                      (c) =>
+                        c.sectionId === s.id ||
+                        c.coveredSections?.includes(s.id),
+                    )
+                      ? " · Cards available"
+                      : ""}
+                    {s.warnings.length ? " · Inspect source" : ""}
+                  </summary>
+                  {s.warnings.map((w, i) => (
+                    <p key={i}>{w}</p>
+                  ))}
+                  <button
+                    onClick={() =>
+                      work(async () => {
+                        setTab("read");
+                        await navigate(source.sections.indexOf(s));
+                      })
+                    }
+                  >
+                    Inspect this section
+                  </button>
+                </details>
+              ))}
+              <div className="actions">
+                <button
+                  onClick={() =>
+                    work(async () => {
+                      await removeCache(book.id);
+                      setCacheStatus("Local copy removed");
+                      await onChange();
+                    })
+                  }
+                >
+                  Remove offline copy
+                </button>
+                {book.format === "mobi" && (
+                  <button
+                    disabled={!online}
+                    onClick={() => work(() => download(true))}
+                  >
+                    Download converted EPUB
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {edit && (
+        <div className="modal-backdrop">
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-title"
+          >
+            <h2 id="edit-title">Book details</h2>
+            <label>
+              Title
+              <input value={title} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <label>
+              Author
+              <input
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+              />
+            </label>
+            <label>
+              Categories, separated by commas
+              <input
+                value={categories}
+                onChange={(e) => setCategories(e.target.value)}
+              />
+            </label>
+            {book.suggestions.length > 0 && (
+              <div>
+                <p>Suggested categories</p>
+                <div className="chips">
+                  {book.suggestions.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() =>
+                        setCategories(
+                          [
+                            ...new Set([
+                              ...categories
+                                .split(",")
+                                .map((s) => s.trim())
+                                .filter(Boolean),
+                              c,
+                            ]),
+                          ].join(", "),
+                        )
+                      }
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="actions">
+              <button onClick={() => setEdit(false)}>Cancel</button>
+              <button
+                className="primary"
+                disabled={busy || !title.trim()}
+                onClick={() =>
+                  work(async () => {
+                    await api(`books/${book.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({
+                        title,
+                        author,
+                        categories: categories
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      }),
+                    });
+                    await onRefresh();
+                    setEdit(false);
+                  })
+                }
+              >
+                Save details
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {note && (
+        <div className="modal-backdrop">
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="note-title"
+          >
+            <h2 id="note-title">Your note</h2>
+            <p className="muted">Linked to {note.target}</p>
+            <textarea
+              autoFocus
+              aria-label="Note text"
+              rows={7}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              maxLength={20000}
+            />
+            <div className="actions">
+              <button onClick={() => setNote(undefined)}>Cancel</button>
+              <button
+                className="primary"
+                disabled={busy || !noteText.trim()}
+                onClick={() =>
+                  work(async () => {
+                    await mutate({
+                      id: crypto.randomUUID(),
+                      kind: "note",
+                      annotationId: note.id || crypto.randomUUID(),
+                      target: note.target,
+                      version: note.version,
+                      text: noteText,
+                      baseRevision: note.revision,
+                      deleted: false,
+                    });
+                    setNote(undefined);
+                  })
+                }
+              >
+                Save note
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}
