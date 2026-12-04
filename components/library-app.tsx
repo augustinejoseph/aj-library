@@ -108,16 +108,6 @@ export function LibraryApp() {
   const [syncing, setSyncing] = useState(false);
   const refreshPending = useRef<Promise<void> | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (sidebarCollapsed || session !== "ready") return;
-    const outside = (event: PointerEvent) => {
-      const target = event.target as HTMLElement;
-      if (!target.closest(".sidebar, .sidebar-toggle, dialog, .modal-backdrop"))
-        setSidebarCollapsed(true);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [sidebarCollapsed, session]);
 
   async function refresh() {
     if (refreshPending.current) return refreshPending.current;
@@ -438,7 +428,7 @@ export function LibraryApp() {
     );
   return (
     <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
-      {isMobile && !sidebarCollapsed && (
+      {!sidebarCollapsed && (
         <button
           className="sidebar-backdrop"
           aria-label="Close sidebar from outside"

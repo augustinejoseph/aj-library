@@ -2732,3 +2732,13 @@ a.wordmark {
 .sidebar .book-actions:has(#book-menu-actions:empty) {
   display: none;
 }
+
+/* The backdrop consumes the dismissing click before it reaches the page. */
+.sidebar {
+  z-index: 120;
+}
+@media (min-width: 761px) {
+  .sidebar-backdrop {
+    background: transparent;
+  }
+}

@@ -1,12 +1,25 @@
 import { test, expect } from "@playwright/test";
-async function toggleActions(page: import("@playwright/test").Page) {
+async function dismissSidebar(page: import("@playwright/test").Page) {
   if (await page.locator(".sidebar").isVisible()) {
-    const name =
-      page.viewportSize()!.width <= 760 ? "Close sidebar" : "Collapse sidebar";
-    await page.getByRole("button", { name, exact: true }).click();
-  } else await page.getByRole("button", { name: "Expand sidebar" }).click();
+    const size = page.viewportSize()!;
+    await page
+      .getByRole("button", { name: "Close sidebar from outside", exact: true })
+      .click({ position: { x: size.width - 2, y: size.height / 2 } });
+  }
+}
+async function toggleActions(page: import("@playwright/test").Page) {
+  if (await page.locator(".sidebar").isVisible()) await dismissSidebar(page);
+  else await page.getByRole("button", { name: "Expand sidebar" }).click();
+}
+async function openBook(page: import("@playwright/test").Page) {
+  await expect(
+    page.getByRole("link", { name: /The Practice of Learning/ }),
+  ).toBeVisible();
+  await dismissSidebar(page);
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
 }
 async function chooseView(page: import("@playwright/test").Page, name: string) {
+  await dismissSidebar(page);
   await page.getByRole("button", { name: "Book view", exact: true }).click();
   await page.getByRole("button", { name, exact: true }).click();
 }
@@ -129,7 +142,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   await mockLibrary(page);
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
   await chooseView(page, "Idea cards");
   await expect(
@@ -152,6 +165,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
       "Practice strengthens recall. Take breaks to make learning sustainable.",
     ),
   ).toBeVisible();
+  await dismissSidebar(page);
   await page.getByRole("button", { name: "Add note", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Note text" })
@@ -221,7 +235,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
     "open",
     "",
   );
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   await expect(page.locator(".reflow")).toContainText(
     "Practice strengthens recall",
   );
@@ -309,7 +323,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     r.fulfill({ json: longSource }),
   );
   await page.goto("/");
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   const reader = page.getByRole("region", { name: "Book reader" });
   await expect(reader).toBeVisible();
   await expect(page.locator(".canvas-navigation span")).not.toHaveText(
@@ -410,7 +424,7 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   await categories.locator("summary").click();
   await page.locator(".library-tools").click();
   await expect(categories).not.toHaveAttribute("open", "");
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   const contents = page.locator(".contents-menu");
   await contents.locator("summary").click();
   await page.locator(".canvas-navigation span").click();
@@ -458,6 +472,7 @@ test("book URLs, filters, tabs and browser history survive reloads", async ({
     "href",
     `/books/${id}/read?category=Learning&q=Practice`,
   );
+  await dismissSidebar(page);
   await book.click();
   await chooseView(page, "Notes & bookmarks");
   await expect(page).toHaveURL(
@@ -506,10 +521,11 @@ test("sidebar, top actions, application popup, and sync feedback", async ({
   await expect(page.locator(".sidebar .install-app")).toBeVisible();
   await expect(page.locator(".sidebar-bottom .header-actions")).toBeVisible();
   await expect(page.locator(".topbar .header-actions")).toHaveCount(0);
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await dismissSidebar(page);
   await expect(page.locator(".sidebar")).toBeHidden();
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await expect(page.locator(".sidebar")).toBeVisible();
+  await dismissSidebar(page);
   await page.route("https://apps.ajoseph.dev/apps.json", (r) =>
     r.fulfill({ status: 503, body: "Unavailable" }),
   );
@@ -602,7 +618,7 @@ test("book back link returns to the filtered library and Apps matches Sync", asy
 }) => {
   await mockLibrary(page);
   await page.goto("/?category=Learning");
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   const sync = page
     .getByRole("button", { name: "Sync library", exact: true })
     .locator("svg");
@@ -647,7 +663,7 @@ test("mobile search expands beside All books and back shares the top toolbar", a
   await search.focus();
   await search.press("Escape");
   await expect(search).toBeHidden();
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   const back = page.getByRole("link", { name: "Back to library", exact: true });
   await expect(back).toBeVisible();
   const backBounds = await back.boundingBox();
@@ -699,7 +715,7 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await page.setViewportSize({ width: 834, height: 1194 });
   await mockLibrary(page);
   await page.goto("/");
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await openBook(page);
   await expect(
     page.getByRole("button", { name: "Book view", exact: true }),
   ).toHaveText("Read book");
@@ -722,6 +738,7 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
     "background-color",
     "rgb(0, 0, 0)",
   );
+  await dismissSidebar(page);
   await page.getByRole("button", { name: "Hide reader controls" }).click();
   await expect(page.locator(".topbar")).toBeHidden();
   const fullscreen = await page.locator(".reader-immersive").boundingBox();
@@ -743,3 +760,32 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await page.getByRole("button", { name: "White", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "white");
 });
+
+for (const width of [390, 1280]) {
+  test(`outside click only dismisses the sidebar at width ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockLibrary(page);
+    await page.goto("/");
+    await expect(page.locator(".library-tools")).toBeVisible();
+    if (width <= 760)
+      await page.getByRole("button", { name: "Expand sidebar" }).click();
+    const apps = page.getByRole("button", {
+      name: "Open application directory",
+    });
+    const bounds = await apps.boundingBox();
+    await page.mouse.click(
+      bounds!.x + bounds!.width / 2,
+      bounds!.y + bounds!.height / 2,
+    );
+    await expect(page.locator(".sidebar")).toBeHidden();
+    await expect(
+      page.getByRole("region", { name: "Applications", exact: true }),
+    ).toHaveCount(0);
+    await apps.click();
+    await expect(
+      page.getByRole("region", { name: "Applications", exact: true }),
+    ).toBeVisible();
+  });
+}
