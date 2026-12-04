@@ -346,7 +346,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   const reader = page.getByRole("region", { name: "Book reader" });
   await expect(reader).toBeVisible();
   await expect(page.locator(".canvas-navigation > span")).not.toHaveText(
-    "Page 1 of 1",
+    "1 of 1",
   );
   const bounds = await reader.boundingBox();
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(845);
@@ -356,14 +356,10 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     ),
   ).toBe(true);
   await page.getByRole("button", { name: "Next page", exact: true }).click();
-  await expect(page.locator(".canvas-navigation > span")).toContainText(
-    "Page 2 of",
-  );
+  await expect(page.locator(".canvas-navigation > span")).toContainText("2 of");
   await reader.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".canvas-navigation > span")).toContainText(
-    "Page 3 of",
-  );
+  await expect(page.locator(".canvas-navigation > span")).toContainText("3 of");
   await page.locator(".reader-viewport").dblclick();
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   await expect(page.locator(".topbar")).toBeHidden();
@@ -384,9 +380,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   ).toBeVisible();
   await reader.hover();
   await page.mouse.wheel(0, 120);
-  await expect(page.locator(".canvas-navigation > span")).toContainText(
-    "Page 4 of",
-  );
+  await expect(page.locator(".canvas-navigation > span")).toContainText("4 of");
   await page.screenshot({
     path: "/tmp/aj-library-fixed-reader.png",
     fullPage: true,
@@ -411,9 +405,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
       new TouchEvent("touchend", { bubbles: true, changedTouches: [end] }),
     );
   });
-  await expect(page.locator(".canvas-navigation > span")).toContainText(
-    "Page 5 of",
-  );
+  await expect(page.locator(".canvas-navigation > span")).toContainText("5 of");
   await page.getByRole("button", { name: "Contents", exact: true }).click();
   await page.getByRole("button", { name: "Next section", exact: true }).click();
   await expect(page.locator(".reflow")).toContainText(
@@ -429,15 +421,13 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await expect(page.locator(".reader-sections input")).toHaveCount(0);
   await page.getByRole("button", { name: "Contents", exact: true }).click();
   const label = await page.locator(".canvas-navigation > span").innerText();
-  const pages = label.match(/Page (\d+) of (\d+)/)!;
+  const pages = label.match(/(\d+) of (\d+)/)!;
   expect(pages[1]).toBe(pages[2]);
   await toggleActions(page);
   await page
     .getByRole("button", { name: "Reset progress", exact: true })
     .click();
-  await expect(page.locator(".canvas-navigation > span")).toContainText(
-    "Page 1 of",
-  );
+  await expect(page.locator(".canvas-navigation > span")).toContainText("1 of");
 });
 
 test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", async ({
@@ -1291,7 +1281,7 @@ for (const width of [390, 1280]) {
       await expect(pill.locator(".reader-section-status")).toHaveText(
         "Section 1 of 1",
       );
-      await expect(pill.locator("input")).toHaveCount(0);
+      await expect(pill.locator(".reader-sections input")).toHaveCount(0);
       await pill.getByRole("button", { name: "Contents", exact: true }).click();
       await pill
         .getByRole("button", { name: "Typography", exact: true })
@@ -1383,7 +1373,7 @@ for (const width of [390, 834, 1280]) {
           .getByRole("button", { name: "Contents", exact: true })
           .click();
         await expect(pill.locator(".chapter-list button")).toHaveCount(61);
-        await expect(pill.locator("input")).toHaveCount(0);
+        await expect(pill.locator(".reader-sections input")).toHaveCount(0);
         const selected = pill.locator('[aria-current="location"]');
         await expect(selected).toBeVisible();
         const colors = await pill.evaluate((element) => {
@@ -1495,7 +1485,7 @@ for (const width of [390, 1280]) {
     expect(sizes[0]).toBeCloseTo(sizes[1], 0);
     await page.screenshot({ path: `/tmp/aj-library-home-cards-${width}.png` });
     const first = cards.filter({
-      has: page.getByRole("link", { name: book.title, exact: true }),
+      has: page.locator(`a[href^="/books/${id}/"]`),
     });
     await expect(
       first.getByRole("img", { name: "Saved offline", exact: true }),
@@ -1516,16 +1506,23 @@ for (const width of [390, 1280]) {
       first.getByRole("button", { name: "Bookmark book", exact: true }),
     ).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator(".shelf")).toBeVisible();
-    page.once("dialog", (dialog) => dialog.dismiss());
     await first
       .getByRole("button", { name: "Delete book", exact: true })
       .click();
+    const confirmation = first.getByRole("dialog", { name: "Delete book?" });
+    await expect(confirmation).toBeVisible();
+    await confirmation
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(confirmation).not.toBeVisible();
     await expect(first).toBeVisible();
     await page.route(`**/api/library/books/${id}`, (route) =>
       route.fulfill({ json: { ok: true } }),
     );
-    page.once("dialog", (dialog) => dialog.accept());
     await first
+      .getByRole("button", { name: "Delete book", exact: true })
+      .click();
+    await confirmation
       .getByRole("button", { name: "Delete book", exact: true })
       .click();
     await expect(cards).toHaveCount(1);
@@ -1576,4 +1573,166 @@ test("side clicks turn pages outside fullscreen and the sections header stays fl
     expect(header.x - popup.x).toBeLessThanOrEqual(1);
     await expect(page.locator(".reader-section-status")).toBeVisible();
   }
+});
+
+test("fullscreen pill hides after idle time, wakes on tap and stays open for menus", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/");
+  await openBook(page);
+  await page.clock.install();
+  const pill = page.getByRole("group", { name: "Reading controls" });
+  await pill.getByRole("button", { name: "Hide reader controls" }).click();
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  await page.clock.fastForward(3300);
+  await expect(page.locator(".reader-settings")).toHaveAttribute(
+    "data-hidden",
+    "true",
+  );
+  await page.locator(".reader-viewport").click();
+  await expect(pill).toBeVisible();
+  await pill.getByRole("button", { name: "Contents", exact: true }).click();
+  await expect(pill.locator("details[open]")).toHaveCount(1);
+  await page.clock.fastForward(5000);
+  await expect(pill).toBeVisible();
+  await pill.getByRole("button", { name: "Contents", exact: true }).click();
+  await page.clock.fastForward(3300);
+  await expect(page.locator(".reader-settings")).toHaveAttribute(
+    "data-hidden",
+    "true",
+  );
+});
+
+test("chapter list groups repeated titles while retaining section navigation", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  const chapters = structuredClone(source);
+  chapters.sections = Array.from({ length: 6 }, (_, index) => ({
+    ...source.sections[0],
+    id: `p${index + 1}`,
+    page: index + 1,
+    chapter: index < 3 ? "Introduction" : "Next chapter",
+  }));
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({ json: chapters }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  await expect(page.locator(".chapter-list button")).toHaveCount(2);
+  await page.getByRole("button", { name: "Next section", exact: true }).click();
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  await expect(page.locator(".reader-section-status")).toHaveText(
+    "Section 2 of 6",
+  );
+  await expect(
+    page.locator('.chapter-list [aria-current="location"]'),
+  ).toContainText("Introduction");
+});
+
+test("screen awake preference persists and releases its lock outside fullscreen", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const tracker = { requests: 0, releases: 0 };
+    Object.assign(window, { wakeTracker: tracker });
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: {
+        request: async () => {
+          tracker.requests++;
+          const sentinel = new EventTarget() as EventTarget & {
+            released: boolean;
+            release: () => Promise<void>;
+          };
+          sentinel.released = false;
+          sentinel.release = async () => {
+            if (!sentinel.released) {
+              sentinel.released = true;
+              tracker.releases++;
+              sentinel.dispatchEvent(new Event("release"));
+            }
+          };
+          return sentinel;
+        },
+      },
+    });
+  });
+  await mockLibrary(page);
+  await page.goto("/settings");
+  const setting = page.getByRole("checkbox", {
+    name: "Keep screen awake in fullscreen",
+    exact: true,
+  });
+  await setting.check();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await openBook(page);
+  await page.getByRole("button", { name: "Hide reader controls" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { wakeTracker: { requests: number } })
+            .wakeTracker.requests,
+      ),
+    )
+    .toBe(1);
+  await page
+    .getByRole("button", { name: "Exit fullscreen", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { wakeTracker: { releases: number } })
+            .wakeTracker.releases,
+      ),
+    )
+    .toBe(1);
+  await page.reload();
+  expect(
+    await page.evaluate(() => localStorage.getItem("aj-library-keep-awake")),
+  ).toBe("true");
+});
+
+test("page turns start promptly and rapid turns settle on the selected page", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  const long = structuredClone(source);
+  long.sections[0].paragraphs = Array.from({ length: 80 }, (_, index) => ({
+    id: `p1-b${index}`,
+    text: `Passage ${index}. Read at a comfortable pace. Practice strengthens recall and take breaks to make learning sustainable.`,
+  }));
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({ json: long }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  await expect(page.locator(".reader-viewport")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Next page", exact: true }),
+  ).toBeEnabled();
+  const motion = await page.evaluate(async () => {
+    const viewport = document.querySelector<HTMLElement>(".reader-viewport")!;
+    (
+      document.querySelector('[aria-label="Next page"]') as HTMLButtonElement
+    ).click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return viewport.scrollLeft;
+  });
+  expect(motion).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Next page", exact: true }).click();
+  await expect(page.locator(".canvas-navigation > span")).toContainText("3 of");
+  await expect
+    .poll(() =>
+      page
+        .locator(".reader-viewport")
+        .evaluate((element) =>
+          Math.abs(element.scrollLeft - 2 * (element.clientWidth + 32)),
+        ),
+    )
+    .toBeLessThan(1);
 });

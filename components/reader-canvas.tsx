@@ -38,6 +38,59 @@ export function ReaderCanvas({
   const centerTap = useRef(0);
   const restored = useRef(false);
   const animateTurn = useRef(false);
+  const frame = useRef(0);
+  const pill = useRef<HTMLElement>(null);
+  const [pillVisible, setPillVisible] = useState(true);
+  const [pillActivity, setPillActivity] = useState(0);
+
+  function scrollPage(page: number, animate = false) {
+    const element = viewport.current;
+    if (!element) return;
+    cancelAnimationFrame(frame.current);
+    const to = page * (element.clientWidth + 32);
+    if (
+      !animate ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      element.scrollLeft = to;
+      return;
+    }
+    const from = element.scrollLeft;
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / 160);
+      element.scrollLeft = from + (to - from) * (1 - (1 - progress) ** 3);
+      if (progress < 1) frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
+  }
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => {
+    if (controls) {
+      setPillVisible(true);
+      return;
+    }
+    if (!pillVisible) return;
+    const element = pill.current;
+    let timer: ReturnType<typeof setTimeout>;
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (element?.querySelector("details[open], :focus-visible")) reset();
+        else setPillVisible(false);
+      }, 3000);
+    };
+    element?.addEventListener("pointerdown", reset);
+    element?.addEventListener("keydown", reset);
+    element?.addEventListener("toggle", reset, true);
+    reset();
+    return () => {
+      clearTimeout(timer);
+      element?.removeEventListener("pointerdown", reset);
+      element?.removeEventListener("keydown", reset);
+      element?.removeEventListener("toggle", reset, true);
+    };
+  }, [controls, pillVisible, pillActivity]);
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -70,22 +123,14 @@ export function ReaderCanvas({
     };
   }, [children, location, fromEnd]);
 
+  useLayoutEffect(() => {
+    if (!animateTurn.current) scrollPage(position);
+    animateTurn.current = false;
+  }, [position, count, location, children]);
   useEffect(() => {
-    const element = viewport.current;
-    if (element) {
-      element.scrollTo({
-        left: position * (element.clientWidth + 32),
-        behavior:
-          animateTurn.current &&
-          !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-            ? "smooth"
-            : "instant",
-      });
-      animateTurn.current = false;
-    }
     if (restored.current)
       localStorage.setItem(`reader-page:${location}`, String(position));
-  }, [position, count, location, children]);
+  }, [position, location]);
 
   useEffect(() => {
     const element = viewport.current;
@@ -106,10 +151,15 @@ export function ReaderCanvas({
 
   function turn(direction: number) {
     centerTap.current = 0;
-    animateTurn.current = true;
-    if (direction < 0 && position > 0) setPosition(position - 1);
-    else if (direction > 0 && position < count - 1) setPosition(position + 1);
-    else if ((direction < 0 && previous) || (direction > 0 && next))
+    if (
+      (direction < 0 && position > 0) ||
+      (direction > 0 && position < count - 1)
+    ) {
+      const nextPosition = position + direction;
+      animateTurn.current = true;
+      scrollPage(nextPosition, true);
+      setPosition(nextPosition);
+    } else if ((direction < 0 && previous) || (direction > 0 && next))
       onSection(direction);
   }
 
@@ -141,7 +191,7 @@ export function ReaderCanvas({
         if ((e.target as HTMLElement).closest(".reader-settings")) return;
         if (Math.abs(e.deltaY) < 12 && Math.abs(e.deltaX) < 12) return;
         const now = Date.now();
-        if (now - wheel.current < 650) return;
+        if (now - wheel.current < 220) return;
         wheel.current = now;
         turn(
           (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0
@@ -194,6 +244,10 @@ export function ReaderCanvas({
               return;
             }
             centerTap.current = now;
+            if (!controls) {
+              setPillVisible(true);
+              setPillActivity((activity) => activity + 1);
+            }
             return;
           }
           if (!window.getSelection()?.toString()) turn(x < 1 / 3 ? -1 : 1);
@@ -202,6 +256,9 @@ export function ReaderCanvas({
         {children}
       </div>
       <footer
+        ref={pill}
+        data-hidden={!controls && !pillVisible}
+        inert={!controls && !pillVisible}
         className="reader-settings canvas-navigation"
         role="group"
         aria-label="Reading controls"
@@ -214,8 +271,11 @@ export function ReaderCanvas({
         >
           <ChevronLeft size={18} />
         </button>
-        <span aria-live="polite">
-          Page {position + 1} of {count}
+        <span
+          aria-live="polite"
+          aria-label={`Page ${position + 1} of ${count}`}
+        >
+          {position + 1} of {count}
         </span>
         <button
           aria-label="Next page"

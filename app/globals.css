@@ -65,8 +65,10 @@ button {
   font-size: 14px;
   line-height: 1.45;
 }
-button:hover {
-  background: var(--pale);
+@media (hover: hover) {
+  button:hover {
+    background: var(--pale);
+  }
 }
 button:disabled {
   opacity: 0.5;
@@ -76,7 +78,7 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #79aa93;
+  outline: 2px solid var(--muted);
   outline-offset: 3px;
 }
 input,
@@ -1355,7 +1357,7 @@ small {
   display: none;
 }
 .category-filter[open] summary {
-  border-color: var(--green);
+  border-color: var(--line);
 }
 .category-options {
   position: absolute;
@@ -1821,7 +1823,6 @@ small {
   outline-offset: -3px;
 }
 .reader-viewport {
-  animation: reader-page-in 240ms ease-out;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -1921,6 +1922,10 @@ small {
   padding-top: 0;
 }
 .reader-settings {
+  transition:
+    opacity 180ms ease,
+    translate 180ms ease,
+    visibility 180ms;
   --reader-hover: color-mix(in srgb, var(--ink) 7%, var(--paper));
   --reader-selected: color-mix(in srgb, var(--ink) 12%, var(--paper));
   --reader-pressed: color-mix(in srgb, var(--ink) 18%, var(--paper));
@@ -1990,7 +1995,6 @@ small {
 }
 .reader-settings button:not(:disabled):active,
 .reader-settings summary:not([aria-disabled="true"]):active {
-  background: var(--reader-pressed);
   scale: 0.97;
 }
 .reader-settings button:focus-visible,
@@ -2139,7 +2143,7 @@ small {
 }
 @media (max-width: 600px) {
   .reader-settings.canvas-navigation {
-    gap: 1px;
+    gap: 4px;
     padding: 5px;
     font-size: 10px;
     flex-basis: 48px;
@@ -2382,7 +2386,7 @@ small {
   color: var(--muted);
 }
 .select-dropdown[open] > summary {
-  border-color: var(--green);
+  border-color: var(--line);
 }
 .dropdown > summary[aria-disabled="true"] {
   opacity: 0.5;
@@ -3270,7 +3274,6 @@ progress {
   background: transparent;
   color: var(--muted);
 }
-.book-card-actions button:hover,
 .book-card-actions button[aria-pressed="true"] {
   color: var(--ink);
   background: var(--pale);
@@ -3289,4 +3292,58 @@ progress {
 }
 .book-card .book-cover > svg {
   flex-shrink: 0;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+.reader-settings[data-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  translate: 0 8px;
+}
+.wake-setting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.wake-setting input {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--muted);
+}
+.book-card-actions {
+  align-items: center;
+  gap: 2px;
+}
+.book-card-actions > span {
+  display: inline-flex;
+  padding: 0 6px;
+  color: var(--muted);
+}
+.delete-confirmation {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  max-width: min(440px, calc(100vw - 32px));
+}
+.delete-confirmation::backdrop {
+  background: #0006;
+  backdrop-filter: blur(4px);
+}
+.delete-confirmation .danger {
+  color: var(--error-ink, #943f36);
+  background: var(--error-bg, #faeeeb);
+  border-color: var(--error-line, #e4c8c0);
+}
+
+@media (hover: hover) {
+  .book-card-actions button:hover {
+    color: var(--ink);
+    background: var(--pale);
+  }
 }

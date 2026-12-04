@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Theme } from "./theme-picker";
 import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
@@ -76,8 +76,12 @@ export function BookView({
   mobile,
   theme,
   onThemeChange,
+  keepAwake,
+  onKeepAwakeChange,
 }: {
   book: CachedBook;
+  keepAwake: boolean;
+  onKeepAwakeChange: (value: boolean) => void;
   online: boolean;
   onChange: () => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -100,6 +104,54 @@ export function BookView({
   const [paragraphSpacing, setParagraphSpacing] = useState("0.8");
   const [letterSpacing, setLetterSpacing] = useState("0");
   const readerFullscreen = useRef(false);
+  const [wakeSupported, setWakeSupported] = useState(false);
+  const [wakeStatus, setWakeStatus] = useState("");
+  useEffect(() => {
+    setWakeSupported("wakeLock" in navigator);
+  }, []);
+  useEffect(() => {
+    if (!keepAwake || controls || tab !== "read" || !("wakeLock" in navigator))
+      return;
+    let stopped = false;
+    let pending = false;
+    let lock: WakeLockSentinel | undefined;
+    async function acquire() {
+      if (
+        stopped ||
+        pending ||
+        document.visibilityState !== "visible" ||
+        (lock && !lock.released)
+      )
+        return;
+      pending = true;
+      try {
+        const acquired = await navigator.wakeLock.request("screen");
+        if (stopped) {
+          await acquired.release();
+          return;
+        }
+        lock = acquired;
+        setWakeStatus("");
+        acquired.addEventListener("release", () => {
+          if (!stopped) setWakeStatus("Screen awake paused by your device.");
+        });
+      } catch {
+        if (!stopped)
+          setWakeStatus(
+            "Your browser or device could not keep the screen awake.",
+          );
+      } finally {
+        pending = false;
+      }
+    }
+    void acquire();
+    document.addEventListener("visibilitychange", acquire);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", acquire);
+      void lock?.release().catch(() => {});
+    };
+  }, [keepAwake, controls, tab, book.id]);
 
   useEffect(() => {
     const restoreControls = () => {
@@ -450,6 +502,15 @@ export function BookView({
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
+  const chapters = useMemo(() => {
+    const seen = new Set<string>();
+    return (source?.sections || []).flatMap((entry, index) => {
+      const title = entry.chapter.trim().toLocaleLowerCase();
+      if (title && seen.has(title)) return [];
+      if (title) seen.add(title);
+      return [{ entry, index }];
+    });
+  }, [source]);
   const section = source?.sections[page];
   const cardList = cards.flatMap((s) => s.cards);
   const complete = state.progress[version]?.completed || [];
@@ -688,11 +749,16 @@ export function BookView({
                             </button>
                           </div>
                           <div className="chapter-list">
-                            {source?.sections.map((s, index) => (
+                            {chapters.map(({ entry: s, index }) => (
                               <button
                                 key={s.id}
                                 aria-current={
-                                  section?.id === s.id ? "location" : undefined
+                                  section?.chapter
+                                    .trim()
+                                    .toLocaleLowerCase() ===
+                                  s.chapter.trim().toLocaleLowerCase()
+                                    ? "location"
+                                    : undefined
                                 }
                                 disabled={busy}
                                 onClick={(e) => {
@@ -710,7 +776,10 @@ export function BookView({
                                 <span>
                                   {s.chapter || `Section ${index + 1}`}
                                 </span>
-                                {section?.id === s.id && <Check size={16} />}
+                                {section?.chapter.trim().toLocaleLowerCase() ===
+                                  s.chapter.trim().toLocaleLowerCase() && (
+                                  <Check size={16} />
+                                )}
                               </button>
                             ))}
                           </div>
@@ -764,6 +833,25 @@ export function BookView({
                           summary={<SlidersHorizontal size={20} />}
                         >
                           <div className="dropdown-panel typography-options">
+                            <label className="wake-setting">
+                              <input
+                                type="checkbox"
+                                checked={keepAwake}
+                                disabled={!wakeSupported}
+                                onChange={(event) =>
+                                  onKeepAwakeChange(event.target.checked)
+                                }
+                              />
+                              Keep screen awake in fullscreen
+                            </label>
+                            {!wakeSupported && (
+                              <small className="muted">
+                                Unavailable in this browser.
+                              </small>
+                            )}
+                            {keepAwake && wakeStatus && (
+                              <small role="status">{wakeStatus}</small>
+                            )}
                             <div>
                               <span>Reading font</span>
                               <SelectDropdown

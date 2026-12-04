@@ -11,7 +11,7 @@
 | `tests/browser/library.spec.ts` | Library/offline flows, gestures, typography/font loading, mobile reader and refresh cadence checks          |
 | `tests/browser/pwa.spec.ts`     | PWA assets, manual/native installation, persistent hiding and standalone behavior                           |
 
-`components/reader-canvas.tsx`: fixed reading surface, resize/font-aware pagination, side taps and swipes across sections, center double-tap fullscreen toggling, a persistent shared bottom pill and device-local page position.
+`components/reader-canvas.tsx`: fixed reading surface, resize/font-aware pagination, side taps and swipes across sections, center double-tap fullscreen toggling, a shared bottom pill with fullscreen idle dismissal and device-local page position.
 
 | File                                           | Responsibility                                                                                 |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |

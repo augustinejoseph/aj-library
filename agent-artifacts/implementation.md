@@ -21,17 +21,18 @@ All three periodic paths skip hidden documents. Initial load, reconnect, manual 
 Latest follow-up validation on 2026-12-05:
 
 - Production build, TypeScript and formatting checks passed.
-- Ten focused browser checks passed across the reader/home follow-up: non-fullscreen side clicks, flush sticky section headers at multiple scroll positions, full-row mobile search, equal home-card heights and bookmark/unbookmark/delete actions at 390px and 1280px, library sorting, pagination and all-theme reader popups at phone/tablet/desktop sizes.
-- Ten unit checks passed across deletion API and local cache suites, including ownership/origin failures, active processing leases, storage failure handling, targeted asset/queue removal and stale-refresh suppression.
-- Existing theme, typography, pill sizing/order and offline PDF browser coverage passed during the preceding reader refinement. Home screenshots were inspected at mobile size with long title/author fixtures.
+- Fourteen focused browser checks passed: mobile/desktop card actions and custom delete dialogs; full-row mobile search; pagination and rapid-turn response; typography/font loading; pill order/height; all four themes at phone/tablet/desktop sizes; three-second fullscreen idle dismissal, center-tap reveal and menu activity; repeated chapter grouping; screen-awake preference persistence and release on fullscreen exit.
+- The page-turn check waits for reader controls to mount, confirms motion has started shortly after input, and verifies rapid turns settle on the intended page.
+- Wake-lock tests provide a browser API mock; they do not verify physical device dimming. Existing deletion API/cache unit coverage was not rerun because those implementations were unchanged in this follow-up.
+- Mobile home screenshots were inspected after moving all card icons to the metadata row.
 
-Physical devices, Safari-specific fullscreen behavior and live R2 operations were not exercised. Browser checks use API fixtures; deletion tests mock storage/database operations. The live database integration suite was not run.
+Physical devices, Safari-specific fullscreen behavior and live storage operations were not exercised. Browser-owned fullscreen exit help cannot be timed or dismissed by application code.
 
 ## Fixed reader refinement
 
 The author/metadata/title heading and visible progress controls have been removed. The breadcrumb displays the title. The three-dot menu after Add a book contains edit, original download, mark-finished, reset-progress, settings and sign-out. Native disclosure keyboard behavior and Escape remain available; selecting an action closes the menu.
 
-The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill stays visible in both modes; side taps turn pages in both reader modes. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
+The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill fades after three idle seconds in fullscreen and a center tap reveals it; side taps turn pages in both reader modes. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
 
 Within-section page position is remembered on this device. Reset progress clears those positions for the book and returns to the first page. Changing typography, viewport dimensions or loading a selected font recalculates pagination. Within-section page indexes do not sync between devices; section progress continues to sync normally.
 
@@ -60,7 +61,7 @@ Extracted paragraph text uses normal whitespace, normal word wrapping and no hyp
 
 The shared pill and popup cards use the same opaque paper surface. Hover, selected and pressed colors mix the current theme ink into paper; all reader icons and option text inherit theme ink. Touch devices avoid sticky hover colors, focus remains visible, and disabled PDF controls remain dimmed. Navigation sizing is scoped to direct pill children. Reduced-motion preferences disable animation and smooth scrolling.
 
-Sections use numbered, wrapped rows for every source section and a current-location checkmark. A sticky previous/status/next header replaces the numeric input. Opening the disclosure scrolls to the selected section. Typography menus expand inside their scrollable parent popup while the pill retains its fixed height. Desktop/tablet back navigation and the borderless book-view picker share a toolbar row; the chevron remains visible.
+Sections use numbered, wrapped rows grouped by normalized chapter title and a current-location checkmark. A sticky previous/status/next header replaces the numeric input. Opening the disclosure scrolls to the selected section. Typography menus expand inside their scrollable parent popup while the pill retains its fixed height. Desktop/tablet back navigation and the borderless book-view picker share a toolbar row; the chevron remains visible.
 
 Swipe endings suppress compatibility clicks, so a swipe cannot also open controls or turn an extra page. Page turns into the adjacent section run immediately, with progress-save failures still reported through the existing error handler.
 
@@ -77,3 +78,11 @@ The library uses equal grid-row heights, two-line titles, single-line authors an
 The sections popup has no outer padding above its sticky header; padding sits inside the header and list. Side-click page navigation works outside fullscreen while preserving text selection and interactive passage controls.
 
 Deletion requires an online connection and a confirmation explaining that notes and progress are removed. Server deletion checks ownership/origin and locks the row before checking the processing lease. Storage deletion precedes cascading database deletion. The client removes its local assets, mutations and page offsets after success and records a tombstone against stale refreshes. These changes do not perform live storage deletions during tests.
+
+## Fullscreen idle controls and screen awake
+
+The pill fades after three idle seconds in fullscreen and reappears on a center tap. Open dropdowns and visible keyboard focus prevent dismissal; hiding keeps the same layout height and makes controls inert. Page counts show only `1 of N`, with more icon spacing. Within-section page animation starts directly on input, uses a cancellable 160ms cubic ease-out, and respects reduced motion. Wheel throttling is 220ms. Chapter navigation groups duplicate normalized titles while retaining all source sections and the full section count.
+
+App settings and reader typography expose the same persisted screen-awake preference. Screen Wake Lock is acquired only while fullscreen reading is active, released on exit/unmount/disable and reacquired when the document becomes visible. Requests that resolve after cleanup immediately release their lock. API support/failure messages are shown without blocking reading. The browser fullscreen exit hint is browser UI and its dismissal timing is outside application control.
+
+Card bookmark/delete controls now share the offline status row. The native confirmation prompt is replaced by an in-app dialog with focused Cancel, Escape support, pending-state controls and errors inside the dialog. Global tap highlights are transparent; focus indicators remain neutral and keyboard-visible.

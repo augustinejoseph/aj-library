@@ -94,6 +94,16 @@ export function LibraryApp() {
   );
   const [isMobile, setIsMobile] = useState(false);
   const [theme, setTheme] = useState<Theme>("white");
+  const [keepAwake, setKeepAwake] = useState(false);
+  const [wakeSupported, setWakeSupported] = useState(false);
+  useEffect(() => {
+    setWakeSupported("wakeLock" in navigator);
+    setKeepAwake(localStorage.getItem("aj-library-keep-awake") === "true");
+  }, []);
+  function changeKeepAwake(value: boolean) {
+    setKeepAwake(value);
+    localStorage.setItem("aj-library-keep-awake", String(value));
+  }
   const changeTheme = (value: Theme) => {
     setTheme(value);
     document.documentElement.dataset.theme = value;
@@ -320,12 +330,6 @@ export function LibraryApp() {
     }
   }
   async function deleteBook(book: CachedBook) {
-    if (
-      !window.confirm(
-        `Delete “${book.title}”? This permanently removes the book, notes and reading progress.`,
-      )
-    )
-      return;
     await api(`books/${book.id}`, { method: "DELETE" });
     await deleteLocalBook(book.id);
     setBooks((current) => current.filter((entry) => entry.id !== book.id));
@@ -729,6 +733,8 @@ export function LibraryApp() {
             key={chosen.id}
             book={chosen}
             online={online}
+            keepAwake={keepAwake}
+            onKeepAwakeChange={changeKeepAwake}
             tab={tab}
             onTabChange={(view) =>
               navigate(`${bookPath(chosen.id, view)}${window.location.search}`)
@@ -880,6 +886,20 @@ export function LibraryApp() {
                 Applies across the app and is saved on this device.
               </small>
             </div>
+            <label className="wake-setting">
+              <input
+                type="checkbox"
+                checked={keepAwake}
+                disabled={!wakeSupported}
+                onChange={(event) => changeKeepAwake(event.target.checked)}
+              />
+              Keep screen awake in fullscreen
+            </label>
+            {!wakeSupported && (
+              <small className="muted">
+                Screen wake lock is unavailable in this browser.
+              </small>
+            )}
             <ModelPicker
               model={model}
               models={modelOptions}
@@ -929,6 +949,20 @@ function BookTile({
   href: string;
 }) {
   const [cover, setCover] = useState("");
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [deleteError, setDeleteError] = useState("");
+  async function confirmDelete() {
+    setWorking(true);
+    setDeleteError("");
+    try {
+      await onDelete();
+      deleteDialog.current?.close();
+    } catch (error) {
+      setDeleteError(String(error));
+    } finally {
+      setWorking(false);
+    }
+  }
   const [working, setWorking] = useState(false);
   const bookmarked = book.state.annotations.some(
     (a) =>
@@ -1002,44 +1036,79 @@ function BookTile({
         </div>
         <h3>{book.title}</h3>
         <p>{book.author}</p>
-        <div className="book-meta">
-          <span className={`status ${status}`}>
-            {book.status === "ready" ? status : book.status}
-          </span>
+      </AppLink>
+      <div className="book-meta">
+        <span className={`status ${status}`}>
+          {book.status === "ready" ? status : book.status}
+        </span>
+        <div className="book-card-actions">
           {book.cached && (
-            <span className="book-indicators">
-              <span role="img" aria-label="Saved offline" title="Saved offline">
-                <CloudDownload size={16} />
-              </span>
+            <span role="img" aria-label="Saved offline" title="Saved offline">
+              <CloudDownload size={16} />
             </span>
           )}
+
+          <button
+            aria-label={bookmarked ? "Remove book bookmark" : "Bookmark book"}
+            title={bookmarked ? "Remove bookmark" : "Bookmark book"}
+            aria-pressed={bookmarked}
+            disabled={working}
+            onClick={() => void act(onBookmark)}
+          >
+            <Bookmark size={17} fill={bookmarked ? "currentColor" : "none"} />
+          </button>
+          <button
+            aria-label="Delete book"
+            title={online ? "Delete book" : "Connect to delete book"}
+            disabled={!online || working}
+            onClick={() => {
+              setDeleteError("");
+              deleteDialog.current?.showModal();
+            }}
+          >
+            <Trash2 size={17} />
+          </button>
         </div>
-        <div
-          className="progress-track"
-          style={{ visibility: progress > 0 ? "visible" : "hidden" }}
-        >
-          <span style={{ width: `${progress}%` }} />
-        </div>
-      </AppLink>
-      <div className="book-card-actions">
-        <button
-          aria-label={bookmarked ? "Remove book bookmark" : "Bookmark book"}
-          title={bookmarked ? "Remove bookmark" : "Bookmark book"}
-          aria-pressed={bookmarked}
-          disabled={working}
-          onClick={() => void act(onBookmark)}
-        >
-          <Bookmark size={17} fill={bookmarked ? "currentColor" : "none"} />
-        </button>
-        <button
-          aria-label="Delete book"
-          title={online ? "Delete book" : "Connect to delete book"}
-          disabled={!online || working}
-          onClick={() => void act(onDelete)}
-        >
-          <Trash2 size={17} />
-        </button>
       </div>
+      <div
+        className="progress-track"
+        style={{ visibility: progress > 0 ? "visible" : "hidden" }}
+      >
+        <span style={{ width: `${progress}%` }} />
+      </div>
+      <dialog
+        ref={deleteDialog}
+        className="modal delete-confirmation"
+        aria-labelledby={`delete-title-${book.id}`}
+        aria-describedby={`delete-description-${book.id}`}
+      >
+        <h2 id={`delete-title-${book.id}`}>Delete book?</h2>
+        <p id={`delete-description-${book.id}`}>
+          “{book.title}” and its notes, bookmarks and reading progress will be
+          permanently deleted.
+        </p>
+        {deleteError && (
+          <p role="alert" className="error">
+            {deleteError}
+          </p>
+        )}
+        <div className="actions">
+          <button
+            autoFocus
+            disabled={working}
+            onClick={() => deleteDialog.current?.close()}
+          >
+            Cancel
+          </button>
+          <button
+            className="danger"
+            disabled={working}
+            onClick={() => void confirmDelete()}
+          >
+            {working ? "Deleting…" : "Delete book"}
+          </button>
+        </div>
+      </dialog>
     </article>
   );
 }
