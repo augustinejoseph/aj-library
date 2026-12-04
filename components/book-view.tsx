@@ -212,6 +212,15 @@ export function BookView({
       revision: number;
     }>(),
     [noteText, setNoteText] = useState("");
+  const noteDialog = useRef<HTMLDialogElement>(null);
+  const [noteError, setNoteError] = useState("");
+  useEffect(() => {
+    const dialog = noteDialog.current;
+    if (!note || !dialog) return;
+    dialog.showModal();
+    dialog.querySelector("textarea")?.focus();
+    return () => dialog.close();
+  }, [note]);
   const [title, setTitle] = useState(book.title),
     [author, setAuthor] = useState(book.author),
     [categories, setCategories] = useState(book.categories.join(", "));
@@ -464,6 +473,7 @@ export function BookView({
       revision: old?.revision || 0,
     });
     setNoteText(old?.text || "");
+    setNoteError("");
   }
   async function bookmark(target: string, key: string) {
     const old = state.annotations.find(
@@ -517,6 +527,27 @@ export function BookView({
   const annotations = state.annotations.filter(
     (annotation) => !annotation.deleted,
   );
+  const noteChapter =
+    note?.version === "original"
+      ? source?.sections.find((entry) =>
+          entry.paragraphs.some((paragraph) => paragraph.id === note.target),
+        )
+      : undefined;
+  const noteCard =
+    note?.version === version
+      ? cardList.find((entry) => entry.id === note.target)
+      : undefined;
+  const noteContext =
+    noteChapter?.chapter ||
+    noteCard?.title ||
+    (note?.target === "book"
+      ? book.title
+      : note?.version === "original"
+        ? "Book passage"
+        : "Idea card");
+  const noteExcerpt =
+    noteChapter?.paragraphs.find((paragraph) => paragraph.id === note?.target)
+      ?.text || noteCard?.idea;
   return (
     <section
       className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
@@ -778,16 +809,12 @@ export function BookView({
                                   );
                                 }}
                               >
-                                <span className="reader-section-number">
-                                  {index + 1}
-                                </span>
-                                <span>
+                                <span className="reader-section-title">
                                   {s.chapter || `Section ${index + 1}`}
                                 </span>
-                                {section?.chapter.trim().toLocaleLowerCase() ===
-                                  s.chapter.trim().toLocaleLowerCase() && (
-                                  <Check size={16} />
-                                )}
+                                <span className="reader-section-number">
+                                  {s.page || index + 1}
+                                </span>
                               </button>
                             ))}
                           </div>
@@ -1693,49 +1720,88 @@ export function BookView({
         </div>
       )}
       {note && (
-        <div className="modal-backdrop">
-          <section
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="note-title"
-          >
-            <h2 id="note-title">Your note</h2>
-            <p className="muted">Linked to {note.target}</p>
-            <textarea
-              autoFocus
-              aria-label="Note text"
-              rows={7}
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
-              maxLength={20000}
-            />
+        <dialog
+          ref={noteDialog}
+          className="modal note-editor"
+          aria-labelledby="note-title"
+          aria-describedby="note-context"
+          onCancel={(event) => {
+            if (busy) event.preventDefault();
+            else setNote(undefined);
+          }}
+        >
+          <header className="note-editor-heading">
+            <div>
+              <h2 id="note-title">{note.id ? "Edit note" : "Add note"}</h2>
+              <p id="note-context">{noteContext}</p>
+            </div>
+            <button
+              className="icon-button"
+              aria-label="Close note"
+              title="Close note"
+              disabled={busy}
+              onClick={() => setNote(undefined)}
+            >
+              <X size={18} />
+            </button>
+          </header>
+          {noteExcerpt && (
+            <blockquote className="note-editor-excerpt">
+              {noteExcerpt}
+            </blockquote>
+          )}
+          <label htmlFor="reader-note-text">Your note</label>
+          <textarea
+            id="reader-note-text"
+            autoFocus
+            aria-label="Note text"
+            rows={5}
+            placeholder="Write your thoughts…"
+            value={noteText}
+            onChange={(e) => setNoteText(e.target.value)}
+            maxLength={20000}
+          />
+          {noteError && (
+            <p className="error" role="alert">
+              {noteError}
+            </p>
+          )}
+          <footer className="note-editor-footer">
+            <span>{noteText.length.toLocaleString()} / 20,000</span>
             <div className="actions">
-              <button onClick={() => setNote(undefined)}>Cancel</button>
+              <button disabled={busy} onClick={() => setNote(undefined)}>
+                Cancel
+              </button>
               <button
                 className="primary"
                 disabled={busy || !noteText.trim()}
                 onClick={() =>
                   work(async () => {
-                    await mutate({
-                      id: crypto.randomUUID(),
-                      kind: "note",
-                      annotationId: note.id || crypto.randomUUID(),
-                      target: note.target,
-                      version: note.version,
-                      text: noteText,
-                      baseRevision: note.revision,
-                      deleted: false,
-                    });
-                    setNote(undefined);
+                    setNoteError("");
+                    try {
+                      await mutate({
+                        id: crypto.randomUUID(),
+                        kind: "note",
+                        annotationId: note.id || crypto.randomUUID(),
+                        target: note.target,
+                        version: note.version,
+                        text: noteText,
+                        baseRevision: note.revision,
+                        deleted: false,
+                      });
+                      setNote(undefined);
+                    } catch (error) {
+                      setNoteError(String(error));
+                      throw error;
+                    }
                   })
                 }
               >
-                Save note
+                {busy ? "Saving…" : "Save note"}
               </button>
             </div>
-          </section>
-        </div>
+          </footer>
+        </dialog>
       )}
     </section>
   );

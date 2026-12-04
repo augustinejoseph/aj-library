@@ -39,3 +39,5 @@ Reader page counters omit the word “Page” and give that room to icon spacing
 Home metadata places offline, bookmark and delete icons on one row. Deletion uses a theme-aware modal with Cancel focused, keyboard dismissal, error feedback and explicit confirmation. Native touch highlights are disabled globally, keyboard focus uses neutral outlines and hover colors apply only to hover-capable devices.
 
 The current section title sits beside Read book in muted, single-line text. Keep the toolbar and 12px content gap aligned across Read book, Idea cards, Notes & bookmarks and AI processing. Notes/bookmarks use compact cards with kind icons, readable chapter/card context, saved text, restrained source excerpts and clear open/edit/delete actions; empty states explain how to save items.
+
+Fullscreen hides the entire top book toolbar, including its dropdown and section name. Chapter rows put the title on the left and the unprefixed source-page number at the right; the selected row uses its existing background. The note editor uses a focused, theme-aware modal with readable source context, a short excerpt, a labeled text area and compact Cancel/Save controls.

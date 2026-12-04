@@ -21,9 +21,9 @@ All three periodic paths skip hidden documents. Initial load, reconnect, manual 
 Latest follow-up validation on 2026-12-05:
 
 - Production build, TypeScript and formatting checks passed.
-- Twelve focused browser checks passed: current section placement/update and consistent header/content spacing at 390px, 834px and 1280px; readable notes/bookmark context with deletion and passage navigation; offline notes; pagination; fullscreen side taps/swipes; center double taps and typography; tablet fullscreen; fixed pill order/height; single-center-click show/hide with idle dismissal and menu pause.
-- Inspected the revised 390px notes/bookmarks screenshot, including note text, source context/excerpts and compact actions.
-- Deletion API and cache implementations were unchanged, so their unit suites were not rerun for this layout follow-up.
+- Twelve focused browser checks passed across fullscreen toolbar hiding, plain right-aligned source-page numbers, note creation/editing/cancellation and initial focus at 390px/1280px, offline note saving, note-list actions, common view spacing at phone/tablet/desktop sizes, theme surfaces, tablet fullscreen and pill dismissal.
+- Inspected the new mobile note-editor screenshot with source context, preview, focused text field and compact footer.
+- Annotation persistence and revision handling remain on the existing mutation path; backend deletion/cache code was unchanged and its unit suites were not rerun.
 
 Physical devices, Safari-specific fullscreen behavior and live storage operations were not exercised. Browser-owned fullscreen exit help remains outside application control.
 
@@ -89,3 +89,7 @@ Card bookmark/delete controls now share the offline status row. The native confi
 ## Book header and annotation layout
 
 Current section text appears to the right of Read book and updates during section navigation. It truncates at narrow widths while retaining the full title in a tooltip. All book views share outer padding, toolbar placement and a 12px gap before content. Notes/bookmarks show a saved-item count and a compact empty state or cards with readable source context. Original passages and matching card-version excerpts replace raw target IDs; open/edit/delete behavior is preserved. A single fullscreen center click toggles the pill in both directions; showing it resets auto-dismiss, while center double clicks continue toggling fullscreen.
+
+## Fullscreen toolbar and note editor follow-up
+
+Top dropdown/section labels remain hidden in fullscreen; the regular-mode toolbar rule is scoped so its display style cannot override immersive hiding. Section rows show plain source-page numbers right-aligned after their title. The note popup has a compact header, readable chapter/card context, optional source preview, labeled focused textarea, length count and Cancel/Save actions. Native modal behavior traps focus and supports Escape; edits, offline saving, revision handling and validation stay on the existing mutation path, with inline save errors.

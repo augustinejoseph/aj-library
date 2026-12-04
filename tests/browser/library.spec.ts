@@ -1867,3 +1867,91 @@ test("notes and bookmarks show readable source context and preserve actions", as
   await page.getByRole("button", { name: "Open passage", exact: true }).click();
   await expect(page.locator("#source-p1-b0")).toHaveClass(/highlight/);
 });
+
+for (const width of [390, 1280]) {
+  test(`fullscreen hides the toolbar and the note editor stays usable at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const book = await mockLibrary(page);
+    const chapters = structuredClone(source);
+    chapters.sections[0].page = 12;
+    chapters.sections.push({
+      ...source.sections[0],
+      id: "p2",
+      page: 42,
+      chapter: "Next chapter",
+    });
+    await page.route("**/api/library/books/*/source", (route) =>
+      route.fulfill({ json: chapters }),
+    );
+    await page.route(`**/api/library/books/${id}/sync`, async (route) => {
+      for (const mutation of route.request().postDataJSON())
+        book.state = applyMutation(book.state, mutation) as typeof book.state;
+      await route.fulfill({ json: book.state });
+    });
+    await page.goto("/");
+    await openBook(page);
+    await expect(page.locator(".reader-toolbar")).toBeVisible();
+    await page.getByRole("button", { name: "Contents", exact: true }).click();
+    const row = page
+      .locator(".chapter-list button")
+      .filter({ hasText: "Next chapter" });
+    await expect(row.locator(".reader-section-number")).toHaveText("42");
+    const title = (await row.locator(".reader-section-title").boundingBox())!;
+    const number = (await row.locator(".reader-section-number").boundingBox())!;
+    expect(number.x).toBeGreaterThanOrEqual(title.x + title.width);
+    await page.getByRole("button", { name: "Contents", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Hide reader controls", exact: true })
+      .click();
+    await expect(page.locator(".reader-toolbar")).toBeHidden();
+    await expect(page.locator(".book-view-picker")).toBeHidden();
+    await expect(page.locator(".reader-section-name")).toBeHidden();
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add note", exact: true });
+    await expect(dialog).toBeVisible();
+    const input = dialog.getByRole("textbox", { name: "Note text" });
+    await expect(input).toBeFocused();
+    await expect(dialog.locator("#note-context")).toHaveText(
+      "Learning through practice",
+    );
+    await expect(dialog.locator(".note-editor-excerpt")).toContainText(
+      "Practice strengthens recall",
+    );
+    await expect(dialog).not.toContainText("p1-b0");
+    const bounds = (await dialog.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await input.fill("One small thought worth keeping.");
+    await page.screenshot({ path: `/tmp/aj-library-note-editor-${width}.png` });
+    await dialog
+      .getByRole("button", { name: "Save note", exact: true })
+      .click();
+    await expect(dialog).not.toBeVisible();
+    if (
+      await page
+        .locator(".book-detail")
+        .evaluate((element) => element.classList.contains("reader-immersive"))
+    ) {
+      await showReaderPill(page);
+      await page
+        .getByRole("button", { name: "Exit fullscreen", exact: true })
+        .click();
+    }
+    await chooseView(page, "Notes & bookmarks");
+    await expect(page.locator(".note-text")).toHaveText(
+      "One small thought worth keeping.",
+    );
+    await page.getByRole("button", { name: "Edit note", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit note", exact: true });
+    await expect(edit.getByRole("textbox", { name: "Note text" })).toHaveValue(
+      "One small thought worth keeping.",
+    );
+    await edit.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(edit).not.toBeVisible();
+  });
+}
