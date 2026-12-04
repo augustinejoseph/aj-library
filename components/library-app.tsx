@@ -12,6 +12,9 @@ import {
   WifiOff,
   RefreshCw,
   Settings,
+  ChevronLeft,
+  ChevronDown,
+  Check,
 } from "lucide-react";
 import {
   api,
@@ -24,6 +27,7 @@ import {
 } from "@/lib/offline";
 import { validateUpload } from "@/lib/model";
 import { BookView } from "./book-view";
+import { InstallApp } from "./install-app";
 import { ModelPicker } from "./model-picker";
 import type { ModelOption } from "@/lib/model-options";
 export function LibraryApp() {
@@ -134,6 +138,7 @@ export function LibraryApp() {
     let timer: ReturnType<typeof setTimeout>;
     async function advance() {
       try {
+        if (document.hidden) return;
         const cached = await (await local()).getAll("books");
         for (const book of cached.filter((b) => b.processing)) {
           if (stopped) break;
@@ -148,7 +153,7 @@ export function LibraryApp() {
               : "Processing paused; reopen the app to resume",
           );
       } finally {
-        if (!stopped) timer = setTimeout(advance, 3000);
+        if (!stopped) timer = setTimeout(advance, 15000);
       }
     }
     void advance();
@@ -160,8 +165,8 @@ export function LibraryApp() {
   useEffect(() => {
     if (session !== "ready" || !online) return;
     const timer = setInterval(() => {
-      void refresh().catch(() => {});
-    }, 8000);
+      if (!document.hidden) void refresh().catch(() => {});
+    }, 60000);
     return () => clearInterval(timer);
   }, [session, online]);
   async function upload(file?: File) {
@@ -288,6 +293,7 @@ export function LibraryApp() {
         <button className="primary" onClick={login}>
           Continue with Google
         </button>
+        <InstallApp />
         {error && (
           <p role="alert" className="error">
             {error}
@@ -304,14 +310,17 @@ export function LibraryApp() {
           </span>
           <span>AJ Library</span>
         </button>
-        <button
-          className="primary add-book"
-          disabled={!online || busy}
-          onClick={() => input.current?.click()}
-        >
-          <Plus size={18} />
-          {busy ? "Adding book…" : "Add a book"}
-        </button>
+        <div className="header-actions">
+          <InstallApp />
+          <button
+            className="primary add-book"
+            disabled={!online || busy}
+            onClick={() => input.current?.click()}
+          >
+            <Plus size={18} />
+            {busy ? "Adding book…" : "Add a book"}
+          </button>
+        </div>
         <nav>
           <button
             className={!selected && filter === "all" ? "active" : ""}
@@ -392,7 +401,18 @@ export function LibraryApp() {
       </aside>
       <main className="main">
         <header className="topbar">
-          <span>{chosen ? "Your library / Book" : ""}</span>
+          <nav className="breadcrumbs" aria-label="Breadcrumb">
+            {chosen && (
+              <>
+                <button onClick={() => setSelected(null)}>
+                  <ChevronLeft size={16} />
+                  Your library
+                </button>
+                <span aria-hidden="true">/</span>
+                <span className="breadcrumb-title">{chosen.title}</span>
+              </>
+            )}
+          </nav>
           <div>
             {!online && (
               <span className="badge">
@@ -453,7 +473,6 @@ export function LibraryApp() {
           <BookView
             book={chosen}
             online={online}
-            onBack={() => setSelected(null)}
             onChange={async () => {
               setBooks(await (await local()).getAll("books"));
             }}
@@ -496,20 +515,40 @@ export function LibraryApp() {
                 />
               </label>
             </div>
-            <label className="category-filter">
-              Category
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              >
-                <option value="">All categories</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
+            <details
+              className="category-filter"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector("summary")?.focus();
+                }
+              }}
+            >
+              <summary>
+                {" "}
+                <span>{category || "All categories"}</span>
+                <ChevronDown size={16} />
+              </summary>
+              <div className="category-options" aria-label="Categories">
+                {["", ...categories].map((c) => (
+                  <button
+                    key={c}
+                    aria-pressed={category === c}
+                    onClick={(e) => {
+                      setCategory(c);
+                      const menu = e.currentTarget.closest("details");
+                      if (menu) {
+                        menu.open = false;
+                        menu.querySelector("summary")?.focus();
+                      }
+                    }}
+                  >
+                    <span>{c || "All categories"}</span>
+                    {category === c && <Check size={16} />}
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            </details>
             <div className="book-grid">
               {visible.map((b) => (
                 <BookTile

@@ -54,14 +54,12 @@ type Quote = {
 export function BookView({
   book,
   online,
-  onBack,
   onChange,
   onRefresh,
   onError,
 }: {
   book: CachedBook;
   online: boolean;
-  onBack: () => void;
   onChange: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
@@ -204,12 +202,12 @@ export function BookView({
     };
   }, [book.id, version, online]);
   useEffect(() => {
-    if (!online) return;
+    if (!online || tab !== "processing") return;
     const timer = setInterval(() => {
-      void historyRefresh().catch(() => {});
-    }, 5000);
+      if (!document.hidden) void historyRefresh().catch(() => {});
+    }, 30000);
     return () => clearInterval(timer);
-  }, [book.id, online]);
+  }, [book.id, online, tab]);
   useEffect(() => {
     if (tab === "cards" && state.progress[version]?.location) {
       const id = state.progress[version].location;
@@ -337,10 +335,6 @@ export function BookView({
   const complete = state.progress[version]?.completed || [];
   return (
     <section className="book-detail">
-      <button className="back-link" onClick={onBack}>
-        <ChevronLeft size={16} />
-        Your library
-      </button>
       <div className="detail-heading">
         <div>
           <p className="eyebrow">
@@ -358,13 +352,20 @@ export function BookView({
           </div>
         </div>
         <div className="actions">
-          <button onClick={() => setEdit(true)} disabled={!online}>
+          <button
+            aria-label="Edit details"
+            title="Edit details"
+            onClick={() => setEdit(true)}
+            disabled={!online}
+          >
             <Edit3 size={16} />
-            Edit details
           </button>
-          <button onClick={() => work(() => download())}>
+          <button
+            aria-label="Download original"
+            title="Download original"
+            onClick={() => work(() => download())}
+          >
             <Download size={16} />
-            Original
           </button>
         </div>
       </div>
@@ -443,23 +444,37 @@ export function BookView({
           </div>
           {tab === "read" && (
             <div className="reading-layout">
-              <aside className="chapter-list">
-                <p className="nav-label">CONTENTS</p>
-                {source?.sections
-                  .filter(
-                    (s, i, a) => i === 0 || s.chapter !== a[i - 1].chapter,
-                  )
-                  .map((s) => (
-                    <button
-                      key={s.id}
-                      className={section?.chapter === s.chapter ? "active" : ""}
-                      onClick={() =>
-                        work(() => navigate(source.sections.indexOf(s)))
-                      }
-                    >
-                      {s.chapter}
-                    </button>
-                  ))}
+              <aside className="contents-panel">
+                <details className="contents-menu">
+                  <summary>
+                    <BookOpen size={16} />
+                    <span>{section?.chapter || "Contents"}</span>
+                    <ChevronRight size={16} />
+                  </summary>
+                  <div className="chapter-list">
+                    {source?.sections
+                      .filter(
+                        (s, i, a) => i === 0 || s.chapter !== a[i - 1].chapter,
+                      )
+                      .map((s) => (
+                        <button
+                          key={s.id}
+                          className={
+                            section?.chapter === s.chapter ? "active" : ""
+                          }
+                          onClick={(e) => {
+                            const menu = e.currentTarget.closest("details");
+                            if (menu) menu.open = false;
+                            void work(() =>
+                              navigate(source.sections.indexOf(s)),
+                            );
+                          }}
+                        >
+                          {s.chapter}
+                        </button>
+                      ))}
+                  </div>
+                </details>
                 <div className="reading-progress">
                   <strong>
                     {Math.round((state.progress.original?.furthest || 0) * 100)}
@@ -522,9 +537,10 @@ export function BookView({
                     <ChevronRight size={18} />
                   </button>
                   {book.format !== "pdf" && (
-                    <label>
-                      Text size
+                    <label className="text-size-control">
+                      <span>Text size</span>
                       <select
+                        aria-label="Text size"
                         value={fontSize}
                         onChange={(e) => setFontSize(Number(e.target.value))}
                       >
@@ -536,31 +552,46 @@ export function BookView({
                     </label>
                   )}
                 </div>
-                <div className="mobile-reading-progress">
-                  <small>
+                <details className="mobile-reading-progress">
+                  <summary>
+                    Reading progress ·{" "}
                     {Math.round((state.progress.original?.furthest || 0) * 100)}
-                    % book progress
-                  </small>
-                  <button
-                    onClick={() =>
-                      work(() =>
-                        progress("original", section?.id || "p1", 1, [], true),
-                      )
-                    }
-                  >
-                    Mark finished
-                  </button>
-                  <button
-                    onClick={() =>
-                      work(async () => {
-                        await progress("original", "p1", 0, [], false, true);
-                        setPage(0);
-                      })
-                    }
-                  >
-                    Reset progress
-                  </button>
-                </div>
+                    %
+                  </summary>
+                  <div className="actions">
+                    <small>
+                      {Math.round(
+                        (state.progress.original?.furthest || 0) * 100,
+                      )}
+                      % book progress
+                    </small>
+                    <button
+                      onClick={() =>
+                        work(() =>
+                          progress(
+                            "original",
+                            section?.id || "p1",
+                            1,
+                            [],
+                            true,
+                          ),
+                        )
+                      }
+                    >
+                      Mark finished
+                    </button>
+                    <button
+                      onClick={() =>
+                        work(async () => {
+                          await progress("original", "p1", 0, [], false, true);
+                          setPage(0);
+                        })
+                      }
+                    >
+                      Reset progress
+                    </button>
+                  </div>
+                </details>
                 {!section ? (
                   <p>Loading reader…</p>
                 ) : (
@@ -611,6 +642,8 @@ export function BookView({
                           )}
                           <div className="passage-tools">
                             <button
+                              aria-label="Bookmark"
+                              title="Bookmark passage"
                               onClick={() =>
                                 work(() => bookmark(p.id, "original"))
                               }
@@ -630,7 +663,11 @@ export function BookView({
                               />
                               Bookmark
                             </button>
-                            <button onClick={() => openNote(p.id, "original")}>
+                            <button
+                              aria-label="Add note"
+                              title="Add note"
+                              onClick={() => openNote(p.id, "original")}
+                            >
                               <Edit3 size={14} />
                               Add note
                             </button>

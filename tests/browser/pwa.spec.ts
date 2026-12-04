@@ -89,6 +89,13 @@ test("native install prompt is used and button hides after installation", async 
   await expect(
     page.getByRole("button", { name: "Install app", exact: true }),
   ).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Continue with Google" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Install app", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("standalone mode hides the installation control", async ({ page }) => {

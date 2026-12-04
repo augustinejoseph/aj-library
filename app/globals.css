@@ -1274,53 +1274,356 @@ small {
   }
 }
 
-.category-filter {
+/* Compact navigation and reading surfaces. */
+.header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: -10px 0 25px;
-  color: var(--muted);
+  gap: 8px;
+  margin: 24px 0;
+}
+.header-actions .add-book {
+  margin: 0;
+  flex: 1;
+}
+.install-app {
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  color: var(--green);
+}
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.breadcrumbs button {
+  border: 0;
+  background: none;
+  padding: 6px 0;
+  white-space: nowrap;
   font-size: 12px;
+  color: var(--green);
 }
-.category-filter select {
-  width: auto;
-  max-width: 230px;
+.breadcrumb-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar > div {
+  flex-shrink: 0;
+}
+.category-filter {
+  position: relative;
+  width: min(280px, 100%);
+  margin: 0 0 24px;
   font-size: 13px;
-  padding: 6px 10px;
 }
-
+.category-filter summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  cursor: pointer;
+}
+.category-filter summary::-webkit-details-marker,
+.contents-menu summary::-webkit-details-marker {
+  display: none;
+}
+.category-filter[open] summary {
+  border-color: var(--green);
+}
+.category-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 100%;
+  max-height: 300px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 12px 32px #203d351a;
+  z-index: 10;
+}
+.category-options button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  text-align: left;
+  min-height: 44px;
+}
+.category-options button span {
+  overflow-wrap: anywhere;
+}
+.category-options button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--pale);
+}
+.detail-heading {
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.detail-heading > div:first-child {
+  min-width: 0;
+}
+.detail-heading h1 {
+  overflow-wrap: anywhere;
+}
+.detail-heading .actions {
+  flex-wrap: nowrap;
+  margin: 0;
+  gap: 6px;
+}
+.detail-heading .actions button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.detail-heading .muted {
+  margin-bottom: 10px;
+}
+.contents-panel {
+  min-width: 0;
+  align-self: start;
+  position: sticky;
+  top: 16px;
+}
+.contents-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  font-size: 13px;
+}
+.contents-menu summary span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contents-menu summary svg {
+  flex-shrink: 0;
+}
+.contents-menu[open] summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.chapter-list {
+  position: static;
+  max-height: 55vh;
+  padding: 8px 0;
+  border: 0;
+}
+.chapter-list > button {
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+}
+.chapter-list > button.active {
+  color: var(--green);
+  background: var(--pale);
+}
+.reader-controls {
+  justify-content: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.reader-controls > button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.reader-controls input,
+.reader-controls select {
+  min-height: 40px;
+}
+.reader-controls .text-size-control {
+  margin-left: auto;
+}
+.reflow {
+  line-height: 1.8;
+}
+.passage {
+  padding: 0;
+  margin-bottom: 14px;
+}
+.passage-tools {
+  margin-bottom: 8px;
+  gap: 4px;
+}
+.passage-tools button {
+  min-width: 36px;
+  min-height: 36px;
+}
 .mobile-reading-progress {
   display: none;
 }
 @media (max-width: 760px) {
-  .mobile-reading-progress {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .sidebar {
+    padding: 12px 16px;
     gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 15px;
   }
-  .mobile-reading-progress button {
+  .sidebar .wordmark {
+    margin: 0;
+    font-size: 16px;
+    gap: 7px;
+  }
+  .header-actions {
+    margin: 0 0 0 auto;
+    gap: 6px;
+  }
+  .header-actions .add-book {
+    flex: initial;
+    padding: 10px;
+    font-size: 12px;
+  }
+  .install-app {
+    width: 38px;
+    height: 38px;
+  }
+  .topbar {
+    padding: 0 16px;
+    gap: 10px;
+  }
+  .breadcrumb-title {
+    display: none;
+  }
+  .book-detail {
+    padding: 18px 12px;
+  }
+  .detail-heading {
+    display: flex;
+    margin-bottom: 12px;
+  }
+  .detail-heading h1 {
+    font-size: 29px;
+    margin-bottom: 5px;
+  }
+  .detail-heading .muted {
+    font-size: 14px;
+    margin-bottom: 5px;
+  }
+  .detail-heading .actions {
+    margin: 0;
+  }
+  .detail-heading .actions button {
+    width: 36px;
+    height: 36px;
+  }
+  .reader-toolbar {
+    position: relative;
+    padding-bottom: 4px;
+  }
+  .reader-toolbar .tabs {
+    gap: 16px;
+  }
+  .reader-toolbar .tabs button {
+    min-height: 44px;
+    padding: 8px 0;
+    font-size: 12px;
+  }
+  .cache-status {
+    padding: 4px 0;
+    font-size: 10px;
+  }
+  .reading-layout {
+    padding-top: 12px;
+  }
+  .contents-panel {
+    position: static;
+    margin-bottom: 10px;
+  }
+  .contents-menu summary {
+    padding: 10px 12px;
+  }
+  .chapter-list {
+    display: block;
+    max-height: 240px;
+    margin: 0;
+    padding: 6px 0;
+    border: 0;
+  }
+  .chapter-list > button {
+    width: 100%;
+    text-align: left;
+    font-size: 13px;
+  }
+  .reader-controls {
+    gap: 6px;
+    flex-wrap: nowrap;
+    margin-bottom: 8px;
+  }
+  .reader-controls label {
+    gap: 4px;
     font-size: 11px;
-    padding: 5px 8px;
+    white-space: nowrap;
   }
-  .mobile-reading-progress small {
+  .reader-controls input {
+    width: 46px;
+  }
+  .reader-controls .text-size-control span {
+    display: none;
+  }
+  .reader-controls select {
+    max-width: 100px;
+    font-size: 12px;
+  }
+  .reader-controls > button {
+    width: 36px;
+  }
+  .mobile-reading-progress {
+    display: block;
+    margin: 0 0 12px;
     font-size: 11px;
     color: var(--muted);
   }
+  .mobile-reading-progress summary {
+    cursor: pointer;
+    padding: 6px 0;
+  }
+  .mobile-reading-progress .actions {
+    padding: 6px 0;
+  }
+  .mobile-reading-progress small {
+    display: none;
+  }
+  .mobile-reading-progress button {
+    min-height: 40px;
+    font-size: 12px;
+  }
+  .reflow {
+    padding: 22px 16px;
+    border-radius: 6px;
+  }
+  .reflow h2 {
+    font-size: 1.4em;
+    margin-bottom: 18px;
+    line-height: 1.3;
+  }
+  .passage-tools {
+    opacity: 1;
+    justify-content: flex-end;
+  }
+  .passage-tools button {
+    font-size: 0;
+    gap: 0;
+  }
 }
 
-.install-app {
-  position: fixed;
-  right: 20px;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  z-index: 40;
-  background: var(--green);
-  color: white;
-  border-color: var(--green);
-  box-shadow: 0 3px 15px #0002;
-}
 .install-dialog {
   border: 1px solid var(--line);
   border-radius: 16px;

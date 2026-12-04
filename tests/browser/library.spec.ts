@@ -183,3 +183,79 @@ test("resumes pending processing through the app API after opening the library",
     page.getByRole("heading", { name: "Your library", exact: true }),
   ).toBeVisible();
 });
+
+test("mobile reader keeps contents collapsed and actions compact", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await page.locator(".category-filter summary").click();
+  await page
+    .locator(".category-options")
+    .getByRole("button", { name: "Learning", exact: true })
+    .click();
+  await expect(page.locator(".category-filter")).not.toHaveAttribute(
+    "open",
+    "",
+  );
+  await page.getByRole("button", { name: /The Practice of Learning/ }).click();
+  await expect(page.locator(".reflow")).toContainText(
+    "Practice strengthens recall",
+  );
+  await expect(page.locator(".contents-menu")).not.toHaveAttribute("open", "");
+  await page.locator(".contents-menu summary").click();
+  await page
+    .locator(".chapter-list")
+    .getByRole("button", { name: "Learning through practice" })
+    .click();
+  await expect(page.locator(".contents-menu")).not.toHaveAttribute("open", "");
+  await expect(
+    page.getByRole("button", { name: "Edit details", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Download original" }),
+  ).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Text size" })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "/tmp/aj-library-mobile-reader.png",
+    fullPage: true,
+  });
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("button", { name: "Your library" })
+    .click();
+  await expect(page.locator(".category-filter summary")).toContainText(
+    "Learning",
+  );
+});
+
+test("idle library sync waits a minute", async ({ page }) => {
+  await page.clock.install();
+  await mockLibrary(page);
+  let reads = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/library/books") reads++;
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Your library", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /The Practice of Learning/ }),
+  ).toBeVisible();
+  const initial = reads;
+  await page.clock.fastForward(59000);
+  expect(reads).toBe(initial);
+  const nextSync = page.waitForRequest(
+    (r) => new URL(r.url()).pathname === "/api/library/books",
+  );
+  await page.clock.fastForward(1000);
+  await nextSync;
+  expect(reads).toBe(initial + 1);
+});

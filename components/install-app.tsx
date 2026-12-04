@@ -19,7 +19,8 @@ export function InstallApp() {
     const standalone = window.matchMedia("(display-mode: standalone)");
     const updateInstalled = () =>
       setInstalled(
-        standalone.matches ||
+        localStorage.getItem("aj-library-installed") === "true" ||
+          standalone.matches ||
           (navigator as Navigator & { standalone?: boolean }).standalone ===
             true,
       );
@@ -28,6 +29,7 @@ export function InstallApp() {
       setPrompt(event as InstallPromptEvent);
     };
     const onInstalled = () => {
+      localStorage.setItem("aj-library-installed", "true");
       setInstalled(true);
       setPrompt(null);
       dialog.current?.close();
@@ -77,7 +79,10 @@ export function InstallApp() {
     try {
       await prompt.prompt();
       const choice = await prompt.userChoice;
-      if (choice.outcome === "accepted") setInstalled(true);
+      if (choice.outcome === "accepted") {
+        localStorage.setItem("aj-library-installed", "true");
+        setInstalled(true);
+      }
     } catch {
       showInstructions();
     } finally {
@@ -92,6 +97,8 @@ export function InstallApp() {
       <button
         className="install-app"
         type="button"
+        aria-label={busy ? "Installing…" : "Install app"}
+        title="Install app"
         disabled={busy}
         onClick={install}
       >
@@ -108,13 +115,12 @@ export function InstallApp() {
         >
           <path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5" />
         </svg>
-        {busy ? "Installing…" : "Install app"}
       </button>
       <dialog ref={dialog} className="install-dialog" aria-labelledby={heading}>
         <h2 id={heading}>Install AJ Library</h2>
         <p>{instructions}</p>
         <form method="dialog">
-          <button className="install-app" autoFocus>
+          <button className="primary" autoFocus>
             Got it
           </button>
         </form>

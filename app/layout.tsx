@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { InstallApp } from "@/components/install-app";
 export const metadata: Metadata = {
   title: "AJ Library",
   description: "Your books. The ideas that stay with you.",
@@ -17,10 +16,7 @@ export const viewport: Viewport = { themeColor: "#244c3f" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>
-        {children}
-        <InstallApp />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
