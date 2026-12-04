@@ -13,6 +13,7 @@ import {
   Baseline,
   PaintBucket,
   ALargeSmall,
+  SlidersHorizontal,
   Layers,
   Bookmark,
   Download,
@@ -94,6 +95,10 @@ export function BookView({
   const [cacheRetry, setCacheRetry] = useState(0);
   const [controls, setControls] = useState(true);
   const [textColor, setTextColor] = useState("");
+  const [readingFont, setReadingFont] = useState("Georgia, serif");
+  const [lineSpacing, setLineSpacing] = useState("1.6");
+  const [paragraphSpacing, setParagraphSpacing] = useState("0.8");
+  const [letterSpacing, setLetterSpacing] = useState("0");
   const readerFullscreen = useRef(false);
 
   useEffect(() => {
@@ -762,6 +767,74 @@ export function BookView({
                             { value: "28", label: "Extra large" },
                           ]}
                         />
+                        <Dropdown
+                          label="Typography"
+                          className="icon-select reader-typography"
+                          disabled={book.format === "pdf"}
+                          summary={<SlidersHorizontal size={20} />}
+                        >
+                          <div className="dropdown-panel typography-options">
+                            <label>
+                              Reading font
+                              <select
+                                value={readingFont}
+                                onChange={(event) =>
+                                  setReadingFont(event.target.value)
+                                }
+                              >
+                                <option value="Georgia, serif">Georgia</option>
+                                <option value="Palatino, 'Palatino Linotype', 'Book Antiqua', serif">
+                                  Palatino
+                                </option>
+                                <option value="ui-serif, serif">
+                                  System serif
+                                </option>
+                                <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+                                  System sans
+                                </option>
+                              </select>
+                            </label>
+                            <label>
+                              Line spacing
+                              <select
+                                value={lineSpacing}
+                                onChange={(event) =>
+                                  setLineSpacing(event.target.value)
+                                }
+                              >
+                                <option value="1.4">Compact</option>
+                                <option value="1.6">Comfortable</option>
+                                <option value="1.8">Relaxed</option>
+                              </select>
+                            </label>
+                            <label>
+                              Paragraph spacing
+                              <select
+                                value={paragraphSpacing}
+                                onChange={(event) =>
+                                  setParagraphSpacing(event.target.value)
+                                }
+                              >
+                                <option value="0.4">Small</option>
+                                <option value="0.8">Medium</option>
+                                <option value="1.2">Large</option>
+                              </select>
+                            </label>
+                            <label>
+                              Letter spacing
+                              <select
+                                value={letterSpacing}
+                                onChange={(event) =>
+                                  setLetterSpacing(event.target.value)
+                                }
+                              >
+                                <option value="0">Normal</option>
+                                <option value="0.025">Wide</option>
+                                <option value="0.05">Wider</option>
+                              </select>
+                            </label>
+                          </div>
+                        </Dropdown>
                       </>
                     }
                   >
@@ -787,7 +860,13 @@ export function BookView({
                       )}
                       <article
                         className="reflow"
-                        style={{ fontSize, color: textColor || undefined }}
+                        style={{
+                          fontSize,
+                          color: textColor || undefined,
+                          fontFamily: readingFont,
+                          lineHeight: lineSpacing,
+                          letterSpacing: `${letterSpacing}em`,
+                        }}
                       >
                         {section.paragraphs[0]?.text?.trim() !==
                           section.chapter.trim() && <h2>{section.chapter}</h2>}
@@ -802,6 +881,7 @@ export function BookView({
                             key={p.id}
                             id={`source-${p.id}`}
                             className={`passage ${highlight === p.id ? "highlight" : ""}`}
+                            style={{ marginBottom: `${paragraphSpacing}em` }}
                           >
                             {p.text && <p>{p.text}</p>}
                             {p.image && (

@@ -39,6 +39,7 @@ export function ReaderCanvas({
   const wheel = useRef(0);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const swipe = useRef(0);
+  const centerTap = useRef(0);
   const restored = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -96,6 +97,7 @@ export function ReaderCanvas({
   }, [target, count]);
 
   function turn(direction: number) {
+    centerTap.current = 0;
     setSettingsOpen(false);
     if (direction < 0 && position > 0) setPosition(position - 1);
     else if (direction > 0 && position < count - 1) setPosition(position + 1);
@@ -109,6 +111,10 @@ export function ReaderCanvas({
       role="region"
       aria-label="Book reader"
       tabIndex={0}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest(".reader-settings"))
+          centerTap.current = 0;
+      }}
       onKeyDown={(e) => {
         if (
           (e.target as HTMLElement).closest("button, input, select, textarea")
@@ -162,19 +168,29 @@ export function ReaderCanvas({
         onClick={(e) => {
           if (Date.now() - swipe.current < 500) return;
           if (
-            (e.target as HTMLElement).closest("button, a, input, summary") ||
-            window.getSelection()?.toString()
+            (e.target as HTMLElement).closest(
+              "button, a, input, summary, select, textarea",
+            )
           )
             return;
-          if (!controls) {
-            const bounds = e.currentTarget.getBoundingClientRect();
-            const x = (e.clientX - bounds.left) / bounds.width;
-            if (x < 1 / 3) return turn(-1);
-            if (x > 2 / 3) return turn(1);
-            setSettingsOpen((open) => !open);
+          const bounds = e.currentTarget.getBoundingClientRect();
+          const x = (e.clientX - bounds.left) / bounds.width;
+          if (x >= 1 / 3 && x <= 2 / 3) {
+            const now = Date.now();
+            if (centerTap.current && now - centerTap.current < 350) {
+              centerTap.current = 0;
+              window.getSelection()?.removeAllRanges();
+              setSettingsOpen(false);
+              onToggle();
+              return;
+            }
+            centerTap.current = now;
+            if (!controls && !window.getSelection()?.toString())
+              setSettingsOpen((open) => !open);
             return;
           }
-          onToggle();
+          if (!controls && !window.getSelection()?.toString())
+            turn(x < 1 / 3 ? -1 : 1);
         }}
       >
         {children}

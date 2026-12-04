@@ -344,7 +344,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await expect(page.locator(".canvas-navigation span")).toContainText(
     "Page 3 of",
   );
-  await page.locator(".reader-viewport").click({ position: { x: 30, y: 30 } });
+  await page.locator(".reader-viewport").dblclick();
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   await expect(page.locator(".topbar")).toBeHidden();
   const fullBounds = await page.locator(".reader-immersive").boundingBox();
@@ -802,6 +802,80 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
   await expect(page.locator(".book-detail")).not.toHaveClass(
     /reader-immersive/,
   );
+});
+
+test("center double taps toggle fullscreen and typography reflows the book", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  const text = structuredClone(source);
+  text.sections[0].paragraphs = Array.from({ length: 12 }, (_, index) => ({
+    id: `p1-b${index}`,
+    text: "The theme of the Grail myth was much in\nevidence in the\ntwelfth, thirteenth, and fourteenth centuries.\nWe will be using the\nFrench version which is the earliest written\naccount, taken from a\npoem by Chrétien de Troyes. There is also a\nGerman version by\nWolfram von Eschenbach.",
+  }));
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({ json: text }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  const viewport = page.locator(".reader-viewport");
+  await viewport.click();
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+  await page.waitForTimeout(400);
+  await viewport.dblclick();
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  const settings = page.getByRole("group", {
+    name: "Fullscreen reading settings",
+  });
+  await expect(settings).toBeHidden();
+  // Separate the next single tap from the double tap that entered fullscreen.
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
+  await viewport.click();
+  await settings
+    .getByRole("button", { name: "Typography", exact: true })
+    .click();
+  await settings
+    .getByRole("combobox", { name: "Reading font", exact: true })
+    .selectOption("-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif");
+  await settings
+    .getByRole("combobox", { name: "Line spacing", exact: true })
+    .selectOption("1.8");
+  await settings
+    .getByRole("combobox", { name: "Paragraph spacing", exact: true })
+    .selectOption("1.2");
+  await settings
+    .getByRole("combobox", { name: "Letter spacing", exact: true })
+    .selectOption("0.025");
+  await expect(page.locator(".reflow")).toHaveCSS("line-height", "34.2px");
+  await expect(page.locator(".passage p").first()).toHaveCSS(
+    "white-space",
+    "normal",
+  );
+  const panel = settings.locator(".typography-options");
+  await expect(panel).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(panel).toHaveCSS("backdrop-filter", "none");
+  const panelBounds = (await panel.boundingBox())!;
+  expect(panelBounds.x).toBeGreaterThanOrEqual(0);
+  expect(panelBounds.x + panelBounds.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "/tmp/aj-library-typography-options.png" });
+  await settings
+    .getByRole("button", { name: "Typography", exact: true })
+    .click();
+  await settings
+    .getByRole("button", { name: "Hide reading settings", exact: true })
+    .click();
+  await page.screenshot({ path: "/tmp/aj-library-reflow.png" });
+  await viewport.dblclick();
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+  await viewport.dblclick();
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
 });
 
 test("reader themes persist app-wide and fullscreen fills a tablet", async ({
