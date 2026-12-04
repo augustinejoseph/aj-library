@@ -2379,39 +2379,109 @@ a.wordmark {
   background: #11251c55;
   padding: 0;
 }
+.sidebar .header-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+.sidebar .header-actions > .install-app,
+.sidebar .header-actions > .add-book {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  margin: 0;
+  padding: 10px 12px;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.sidebar .header-actions > .add-book {
+  grid-row: 1;
+}
+.sidebar .app-menu-items {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.sidebar .app-menu-items button {
+  padding: 10px 12px;
+}
+.sidebar nav {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.sidebar > nav:first-of-type {
+  margin-top: 16px;
+}
+
+.sidebar .app-menu-items {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: 0;
+  padding-inline: 0;
+  box-shadow: none;
+}
+.mobile-reader-back {
+  display: none;
+}
+.library-search {
+  min-width: 0;
+}
 @media (max-width: 760px) {
-  .sidebar .header-actions {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
-    margin-top: 20px;
+  .mobile-reader-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: auto;
+    color: var(--green);
+    text-decoration: none;
+    font-size: 12px;
+    white-space: nowrap;
   }
-  .sidebar .header-actions > .install-app,
-  .sidebar .header-actions > .add-book {
-    width: 100%;
-    min-height: 44px;
-    height: auto;
-    margin: 0;
-    padding: 10px 12px;
-    justify-content: flex-start;
+  .library-tools {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .mobile-book-filter {
+    flex-shrink: 0;
+  }
+  .mobile-book-filter > summary {
+    border: 0;
+    background: none;
+    padding: 10px 0;
     font-size: 13px;
+    color: var(--green);
+    font-weight: 600;
   }
-  .sidebar .header-actions > .add-book {
-    grid-row: 1;
+  .library-search {
+    margin-left: auto;
   }
-  .sidebar .app-menu-items {
-    margin-top: 6px;
-    border-top: 1px solid var(--line);
-    padding-top: 10px;
+  .library-search .search {
+    display: none;
+    margin: 0;
   }
-  .sidebar .app-menu-items button {
-    padding: 10px 12px;
+  .library-search.search-open {
+    flex: 1;
   }
-  .sidebar nav {
-    border-top: 1px solid var(--line);
-    padding-top: 12px;
+  .library-search.search-open .search {
+    display: flex;
+    width: 100%;
   }
-  .sidebar > nav:first-of-type {
-    margin-top: 16px;
+  .library-search.search-open .search-toggle {
+    display: none;
+  }
+  .library-search .search input {
+    min-width: 0;
+  }
+  .mobile-book-filter .dropdown-panel {
+    left: 0;
+    right: auto;
   }
 }

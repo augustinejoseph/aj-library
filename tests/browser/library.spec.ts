@@ -1,12 +1,10 @@
 import { test, expect } from "@playwright/test";
 async function toggleActions(page: import("@playwright/test").Page) {
-  if (page.viewportSize()!.width <= 760) {
-    if (await page.locator(".sidebar").isVisible())
-      await page
-        .getByRole("button", { name: "Close sidebar", exact: true })
-        .click();
-    else await page.getByRole("button", { name: "Expand sidebar" }).click();
-  } else await page.locator(".app-menu summary").click();
+  if (await page.locator(".sidebar").isVisible()) {
+    const name =
+      page.viewportSize()!.width <= 760 ? "Close sidebar" : "Collapse sidebar";
+    await page.getByRole("button", { name, exact: true }).click();
+  } else await page.getByRole("button", { name: "Expand sidebar" }).click();
 }
 const id = "11111111-1111-4111-8111-111111111111",
   version = "22222222-2222-4222-8222-222222222222";
@@ -489,8 +487,10 @@ test("sidebar, top actions, application popup, and sync feedback", async ({
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
   await expect(page.locator(".owner")).toHaveText("AA. Reader");
-  await expect(page.locator(".sidebar .add-book")).toHaveCount(0);
-  await expect(page.locator(".topbar .add-book")).toBeVisible();
+  await expect(page.locator(".sidebar .add-book")).toBeVisible();
+  await expect(page.locator(".sidebar .install-app")).toBeVisible();
+  await expect(page.locator(".sidebar .app-menu-items")).toBeVisible();
+  await expect(page.locator(".topbar .header-actions")).toHaveCount(0);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await expect(page.locator(".sidebar")).toBeHidden();
   await page.getByRole("button", { name: "Expand sidebar" }).click();
@@ -583,4 +583,48 @@ test("book back link returns to the filtered library and Apps matches Sync", asy
     .getByRole("link", { name: "Back to library", exact: true })
     .click();
   await expect(page).toHaveURL("/?category=Learning");
+});
+
+test("mobile search expands beside All books and back shares the top toolbar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Book filter", exact: true }),
+  ).toHaveText("All books");
+  const search = page.getByRole("textbox", {
+    name: "Search titles and authors",
+  });
+  await expect(search).toBeHidden();
+  const filter = await page.locator(".mobile-book-filter").boundingBox();
+  const icon = await page
+    .getByRole("button", { name: "Search library", exact: true })
+    .boundingBox();
+  expect(icon!.x).toBeGreaterThan(filter!.x);
+  expect(Math.abs(icon!.y - filter!.y)).toBeLessThan(8);
+  await page
+    .getByRole("button", { name: "Search library", exact: true })
+    .click();
+  await expect(search).toBeFocused();
+  await search.fill("Practice");
+  await search.blur();
+  await expect(search).toBeVisible();
+  await search.focus();
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  const back = page.getByRole("link", { name: "Back to library", exact: true });
+  await expect(back).toBeVisible();
+  const backBounds = await back.boundingBox();
+  const toggle = await page.locator(".sidebar-toggle").boundingBox();
+  expect(
+    Math.abs(
+      backBounds!.y + backBounds!.height / 2 - toggle!.y - toggle!.height / 2,
+    ),
+  ).toBeLessThan(2);
+  await expect(page.locator(".book-detail > .reader-back")).toHaveCount(0);
+  await back.click();
+  await expect(page.locator(".library-tools")).toBeVisible();
 });

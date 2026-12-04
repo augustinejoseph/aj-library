@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Dropdown, SelectDropdown } from "./dropdown";
+import { SelectDropdown } from "./dropdown";
 import { AppLink } from "./app-link";
 import { bookPath, bookViews, navigate } from "@/lib/routes";
 import { signIn, signOut } from "next-auth/react";
@@ -18,7 +17,6 @@ import {
   RefreshCw,
   Settings,
   ChevronLeft,
-  Menu,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
@@ -85,9 +83,8 @@ export function LibraryApp() {
     null,
   );
   const [isMobile, setIsMobile] = useState(false);
-  const [sidebarActions, setSidebarActions] = useState<HTMLDivElement | null>(
-    null,
-  );
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -393,9 +390,9 @@ export function LibraryApp() {
       </button>
     </div>
   );
-  const headerActions = (
+  const sidebarControls = (
     <div className="header-actions">
-      <InstallApp showLabel={isMobile} />
+      <InstallApp showLabel />
       <button
         className="primary add-book"
         disabled={!online || busy}
@@ -404,17 +401,7 @@ export function LibraryApp() {
         <Plus size={18} />
         {busy ? "Adding book…" : "Add a book"}
       </button>
-      {isMobile ? (
-        menuActions
-      ) : (
-        <Dropdown
-          className="app-menu"
-          label="More actions"
-          summary={<Menu size={20} />}
-        >
-          {menuActions}
-        </Dropdown>
-      )}
+      {menuActions}
     </div>
   );
   if (session === "loading")
@@ -465,7 +452,7 @@ export function LibraryApp() {
         >
           <PanelLeftClose size={20} />
         </button>
-        <div ref={setSidebarActions} className="sidebar-actions" />
+        {sidebarControls}
         <nav>
           <button
             className={!selected && filter === "all" ? "active" : ""}
@@ -538,6 +525,16 @@ export function LibraryApp() {
               <PanelLeftClose size={20} />
             )}
           </button>
+          {isMobile && selected && (
+            <AppLink
+              className="mobile-reader-back"
+              href={libraryHref}
+              aria-label="Back to library"
+            >
+              <ChevronLeft size={17} />
+              Back to library
+            </AppLink>
+          )}
           <nav className="breadcrumbs" aria-label="Breadcrumb">
             {chosen && (
               <>
@@ -549,9 +546,6 @@ export function LibraryApp() {
             )}
           </nav>
 
-          {isMobile
-            ? sidebarActions && createPortal(headerActions, sidebarActions)
-            : headerActions}
           <div>
             {!online && (
               <span className="badge">
@@ -608,6 +602,7 @@ export function LibraryApp() {
         ) : chosen ? (
           <BookView
             backHref={libraryHref}
+            mobile={isMobile}
             menuTarget={bookMenuTarget}
             key={chosen.id}
             book={chosen}
@@ -626,28 +621,72 @@ export function LibraryApp() {
         ) : (
           <section className="shelf">
             <div className="library-tools">
-              <div className="tabs">
-                {["all", "unread", "reading", "finished"].map((f) => (
-                  <button
-                    className={filter === f ? "selected" : ""}
-                    key={f}
-                    onClick={() => setFilter(f)}
-                  >
-                    {f === "all"
-                      ? "All books"
-                      : f[0].toUpperCase() + f.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <label className="search">
-                <Search size={17} />
-                <input
-                  aria-label="Search titles and authors"
-                  placeholder="Search your library"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+              {isMobile ? (
+                <SelectDropdown
+                  className="mobile-book-filter"
+                  label="Book filter"
+                  value={filter}
+                  options={[
+                    { value: "all", label: "All books" },
+                    { value: "unread", label: "Unread" },
+                    { value: "reading", label: "Reading" },
+                    { value: "finished", label: "Finished" },
+                    { value: "saved", label: "Bookmarked" },
+                  ]}
+                  onChange={setFilter}
                 />
-              </label>
+              ) : (
+                <div className="tabs">
+                  {["all", "unread", "reading", "finished"].map((f) => (
+                    <button
+                      className={filter === f ? "selected" : ""}
+                      key={f}
+                      onClick={() => setFilter(f)}
+                    >
+                      {f === "all"
+                        ? "All books"
+                        : f[0].toUpperCase() + f.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div
+                className={`library-search${searchOpen || query ? " search-open" : ""}`}
+              >
+                {isMobile && (
+                  <button
+                    className="icon-button search-toggle"
+                    aria-label="Search library"
+                    aria-expanded={searchOpen || !!query}
+                    onClick={() => {
+                      setSearchOpen(true);
+                      requestAnimationFrame(() => searchInput.current?.focus());
+                    }}
+                  >
+                    <Search size={17} />
+                  </button>
+                )}
+                <label className="search">
+                  <Search size={17} />
+                  <input
+                    ref={searchInput}
+                    onBlur={() => {
+                      if (!query) setSearchOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setQuery("");
+                        setSearchOpen(false);
+                        event.currentTarget.blur();
+                      }
+                    }}
+                    aria-label="Search titles and authors"
+                    placeholder="Search your library"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+              </div>
             </div>
             <SelectDropdown
               className="category-filter"

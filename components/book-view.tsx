@@ -67,6 +67,7 @@ export function BookView({
   sectionNumber,
   menuTarget,
   backHref,
+  mobile,
 }: {
   book: CachedBook;
   online: boolean;
@@ -78,6 +79,7 @@ export function BookView({
   sectionNumber?: number;
   menuTarget: HTMLElement | null;
   backHref: string;
+  mobile: boolean;
 }) {
   const [controls, setControls] = useState(true);
   const [fromEnd, setFromEnd] = useState(false);
@@ -365,10 +367,12 @@ export function BookView({
     <section
       className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
     >
-      <AppLink className="reader-back" href={backHref}>
-        <ChevronLeft size={17} />
-        Back to library
-      </AppLink>
+      {!mobile && (
+        <AppLink className="reader-back" href={backHref}>
+          <ChevronLeft size={17} />
+          Back to library
+        </AppLink>
+      )}
       {menuTarget &&
         createPortal(
           <div
