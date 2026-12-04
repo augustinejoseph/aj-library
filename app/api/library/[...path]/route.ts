@@ -101,8 +101,11 @@ async function handle(
           data.size,
           Number(process.env.MAX_UPLOAD_BYTES || 104857600),
         );
+        const title = data.name.replace(/\.[^.]+$/, "");
+        const filename =
+          title.replace(/[\\/\u0000-\u001f\u007f]/g, "_").trim() || "Book";
         const id = crypto.randomUUID(),
-          key = `books/${id}/original.${format}`;
+          key = `books/${id}/${filename}.${format}`;
         const [book] = await db()
           .insert(books)
           .values({
@@ -110,7 +113,7 @@ async function handle(
             key,
             owner,
             hash: data.hash,
-            title: data.name.replace(/\.[^.]+$/, ""),
+            title,
             format,
             size: data.size,
           })

@@ -310,6 +310,12 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
   it("reuses duplicate uploads and finalizes the original exactly once", async () => {
     const payload = { name: "Book.pdf", size: 20, hash: "b".repeat(64) };
     const first = await (await route(["books"], "POST", payload)).json();
+    expect(first.book.key).toBe(`books/${first.book.id}/Book.pdf`);
+    expect(mocks.upload).toHaveBeenCalledWith(
+      first.book.key,
+      "application/pdf",
+      20,
+    );
     const second = await (await route(["books"], "POST", payload)).json();
     expect(first.book.id).toBe(second.book.id);
     for (let n = 0; n < 2; n++)
