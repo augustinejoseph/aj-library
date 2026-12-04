@@ -11,7 +11,8 @@ import {
   BookOpen,
   Type,
   Baseline,
-  Palette,
+  PaintBucket,
+  ALargeSmall,
   Layers,
   Bookmark,
   Download,
@@ -738,7 +739,7 @@ export function BookView({
                         />
                         <SelectDropdown
                           label="Background color"
-                          icon={<Palette size={18} />}
+                          icon={<PaintBucket size={20} />}
                           value={theme}
                           onChange={(value) => onThemeChange(value as Theme)}
                           options={[
@@ -750,7 +751,7 @@ export function BookView({
                         />
                         <SelectDropdown
                           label="Fullscreen text size"
-                          icon={<Type size={18} />}
+                          icon={<ALargeSmall size={20} />}
                           value={String(fontSize)}
                           onChange={(value) => setFontSize(Number(value))}
                           disabled={book.format === "pdf"}
