@@ -1,14 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { Theme } from "./theme-picker";
 import type { Section } from "@/lib/model";
 export function PdfPage({
   blob,
   section,
   highlight,
+  theme,
 }: {
   blob: Blob;
   section: Section;
   highlight?: string;
+  theme: Theme;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     [error, setError] = useState("");
@@ -32,7 +35,16 @@ export function PdfPage({
       el.width = viewport.width;
       el.height = viewport.height;
       const context = el.getContext("2d")!;
-      render = page.render({ canvas: el, canvasContext: context, viewport });
+      const style = getComputedStyle(el);
+      const background = style.getPropertyValue("--paper").trim();
+      const foreground = style.getPropertyValue("--ink").trim();
+      render = page.render({
+        canvas: el,
+        canvasContext: context,
+        viewport,
+        background,
+        pageColors: theme === "white" ? undefined : { background, foreground },
+      });
       await render.promise;
       const paragraph = section.paragraphs.find((p) => p.id === highlight);
       if (paragraph?.bbox) {
@@ -48,7 +60,7 @@ export function PdfPage({
       render?.cancel();
       void task?.destroy();
     };
-  }, [blob, section, highlight]);
+  }, [blob, section, highlight, theme]);
   return (
     <div className="pdf-page">
       {error ? (

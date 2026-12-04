@@ -860,6 +860,9 @@ test("login has Apps, friendly network errors, and a Google loader", async ({
 test("book upload shows transfer progress until finalization", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("aj-library-theme", "dark"),
+  );
   await mockLibrary(page);
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
@@ -892,6 +895,14 @@ test("book upload shows transfer progress until finalization", async ({
   ).toBeVisible();
   finish();
   await expect(page).toHaveURL(new RegExp(`/books/${id}/read`));
+  await expect(page.locator(".notice")).toHaveCSS(
+    "background-color",
+    "rgb(44, 59, 51)",
+  );
+  await expect(page.locator(".notice")).toHaveCSS(
+    "color",
+    "rgb(226, 233, 229)",
+  );
   await expect(
     page.getByRole("progressbar", { name: "Book upload progress" }),
   ).toHaveCount(0);
@@ -927,6 +938,47 @@ test("PDF rendering survives an offline reload after saving the book", async ({
   await page.goto("/");
   await openBook(page);
   await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const view = await page
+    .getByRole("button", { name: "Book view", exact: true })
+    .boundingBox();
+  const contents = await page
+    .getByRole("button", { name: "Contents", exact: true })
+    .boundingBox();
+  expect(view!.y).toBeCloseTo(contents!.y, 1);
+  expect(view!.height).toBe(contents!.height);
+  await expect(page.locator(".reader-toolbar")).toHaveCSS(
+    "border-bottom-width",
+    "0px",
+  );
+  const toolbar = await page.locator(".reader-toolbar").boundingBox();
+  const controls = await page.locator(".reader-controls").boundingBox();
+  expect(controls!.y - toolbar!.y - toolbar!.height).toBeLessThanOrEqual(1);
+  for (const [mode, expected] of [
+    ["Dark", [32, 37, 38]],
+    ["Paper", [250, 241, 223]],
+    ["AMOLED", [0, 0, 0]],
+    ["White", [255, 255, 255]],
+  ] as const) {
+    await page
+      .getByRole("button", { name: "Reading theme", exact: true })
+      .click();
+    await page.getByRole("button", { name: mode, exact: true }).click();
+    await expect
+      .poll(() =>
+        page
+          .locator(".pdf-page canvas")
+          .evaluate((canvas: HTMLCanvasElement) =>
+            Array.from(
+              canvas.getContext("2d")!.getImageData(0, 0, 1, 1).data,
+            ).slice(0, 3),
+          ),
+      )
+      .toEqual([...expected]);
+    if (mode === "Dark")
+      await page.screenshot({ path: "/tmp/aj-library-dark-pdf.png" });
+  }
+
   await expect(page.locator(".pdf-page canvas")).toHaveAttribute(
     "width",
     "600",

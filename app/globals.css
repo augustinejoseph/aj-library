@@ -523,9 +523,10 @@ small {
 .notice {
   margin: 15px 32px;
   padding: 13px 17px;
-  border: 1px solid #d6e6db;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #eef5ef;
+  background: var(--pale);
+  color: var(--ink);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -537,11 +538,11 @@ small {
   flex-shrink: 0;
 }
 .error {
-  color: #943f36;
+  color: var(--error-ink, #943f36);
 }
 .notice.error {
-  border-color: #ecd5cf;
-  background: #fff4ef;
+  border-color: var(--error-line, #ecd5cf);
+  background: var(--error-bg, #fff4ef);
 }
 .welcome {
   min-height: 100vh;
@@ -764,7 +765,8 @@ small {
   overflow-wrap: anywhere;
 }
 .passage.highlight {
-  background: #fff4be;
+  background: var(--pale);
+  outline: 1px solid var(--green);
 }
 .passage figure {
   margin: 15px 0;
@@ -795,11 +797,11 @@ small {
   border: 0;
 }
 .coverage-warning {
-  background: #f6f2e5;
-  border: 1px solid #e8e1cb;
+  background: var(--pale);
+  border: 1px solid var(--line);
   border-radius: 7px;
   padding: 12px 15px;
-  color: #796737;
+  color: var(--ink);
   font-size: 13px;
 }
 .coverage-warning p {
@@ -894,7 +896,7 @@ small {
 .source-links button {
   font-size: 11px;
   border: 0;
-  background: #f0f4f1;
+  background: var(--pale);
 }
 .idea-card footer {
   display: flex;
@@ -947,8 +949,8 @@ small {
 }
 .estimate {
   margin-top: 25px;
-  background: #f5f8f5;
-  border: 1px solid #dbe6dd;
+  background: var(--pale);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 25px;
 }
@@ -2821,4 +2823,59 @@ progress {
 }
 .reader-immersive .offline-save {
   display: none;
+}
+
+:root[data-theme="dark"],
+:root[data-theme="amoled"] {
+  --error-ink: #ffb4a8;
+  --error-bg: #362321;
+  --error-line: #65413c;
+}
+.reader-toolbar,
+.reader-mode .reader-toolbar {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  align-items: center;
+}
+.reader-toolbar .contents-panel,
+.reader-mode .reader-toolbar .contents-panel {
+  align-self: center;
+}
+.reader-toolbar .book-view-picker > summary,
+.reader-toolbar .contents-menu > summary,
+.reader-mode .reader-toolbar .contents-menu > summary {
+  height: 40px;
+  min-height: 40px;
+  padding-block: 8px;
+  display: flex;
+  align-items: center;
+}
+.reader-mode .reading-layout {
+  padding-top: 0;
+}
+.reader-toolbar .offline-save {
+  margin-left: auto;
+  min-height: 0;
+}
+.reader-toolbar .offline-save + .contents-panel {
+  margin-left: 0;
+}
+.reader-toolbar .offline-saved {
+  flex-shrink: 0;
+}
+.reader-toolbar .offline-save:not(.offline-saved) {
+  flex-wrap: wrap;
+  font-size: 10px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

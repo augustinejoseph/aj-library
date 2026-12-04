@@ -547,6 +547,32 @@ export function BookView({
                 { value: "processing", label: "AI processing" },
               ]}
             />
+            <div
+              className={`offline-save${cacheStatus === "Saved offline" ? " offline-saved" : ""}`}
+              role="status"
+              title={cacheStatus}
+            >
+              <CloudOff size={12} />
+              <span
+                className={
+                  cacheStatus === "Saved offline" ? "sr-only" : undefined
+                }
+              >
+                {cacheStatus}
+              </span>
+              {cacheProgress !== null && cacheProgress < 3 && (
+                <progress
+                  aria-label="Offline download progress"
+                  max={3}
+                  value={cacheProgress}
+                />
+              )}
+              {online && cacheStatus === "Offline copy incomplete" && (
+                <button onClick={() => setCacheRetry((value) => value + 1)}>
+                  Retry
+                </button>
+              )}
+            </div>
             {tab === "read" && (
               <aside className="contents-panel">
                 <Dropdown
@@ -585,22 +611,6 @@ export function BookView({
                   </div>
                 </Dropdown>
               </aside>
-            )}
-          </div>
-          <div className="offline-save" role="status">
-            <CloudOff size={12} />
-            <span>{cacheStatus}</span>
-            {cacheProgress !== null && cacheProgress < 3 && (
-              <progress
-                aria-label="Offline download progress"
-                max={3}
-                value={cacheProgress}
-              />
-            )}
-            {online && cacheStatus === "Offline copy incomplete" && (
-              <button onClick={() => setCacheRetry((value) => value + 1)}>
-                Retry
-              </button>
             )}
           </div>
           {tab === "read" && (
@@ -691,6 +701,7 @@ export function BookView({
                       )}
                       {book.format === "pdf" && blob && (
                         <PdfPage
+                          theme={theme}
                           blob={blob}
                           section={section}
                           highlight={highlight}
