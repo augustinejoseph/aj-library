@@ -1,7 +1,7 @@
-import "./load-config.mjs";
+import "../config/load-env.mjs";
 const origins = [
   ...new Set(
-    ["http://localhost:3004", process.env.APP_URL]
+    ["http://localhost:3004", process.env.NEXT_PUBLIC_APP_URL]
       .filter(Boolean)
       .map((value) => new URL(value).origin),
   ),

@@ -3,14 +3,37 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 import urllib.request
 from extractor.core import inspect, open_book, extract, make_epub
 
 
-# Imported by local runner too; neither entrypoint accepts unsigned extraction work.
+# Node tooling and the deployed Python function use the same APP_CONFIG contract.
 def config():
-    return {**os.environ, **json.loads(os.environ.get("APP_CONFIG", "{}"))}
+    raw = os.environ.get("APP_CONFIG")
+    values = {}
+    if raw is not None:
+        raw = re.sub(r"^(?:export\s+)?APP_CONFIG\s*=\s*", "", raw.strip())
+        if len(raw) > 1 and raw[0] == raw[-1] and raw[0] in ("'", "`"):
+            raw = raw[1:-1]
+        try:
+            values = json.loads(raw)
+            if isinstance(values, str):
+                values = json.loads(values)
+        except (ValueError, TypeError):
+            raise ValueError(
+                "APP_CONFIG must contain valid JSON; configuration contents are hidden"
+            ) from None
+        if not isinstance(values, dict) or any(
+            not re.fullmatch(r"[A-Z][A-Z0-9_]*", key)
+            or key == "APP_CONFIG"
+            or not isinstance(value, str)
+            for key, value in values.items()
+        ):
+            raise ValueError("APP_CONFIG requires uppercase keys and string values")
+    # Match AJ Health: explicit runtime variables override the JSON bundle.
+    return {**values, **os.environ}
 
 
 def transfer(url, body=None, mime=None):
@@ -65,9 +88,11 @@ class handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             body = self.rfile.read(size)
             timestamp = self.headers.get("X-AJ-Time", "0")
-            secret = config().get("EXTRACTOR_SECRET", "")
+            secret = config().get("AUTH_SECRET", "")
             expected = hmac.new(
-                secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256
+                secret.encode(),
+                b"aj-library-extractor:" + timestamp.encode() + b"." + body,
+                hashlib.sha256,
             ).hexdigest()
             if (
                 len(secret) < 32

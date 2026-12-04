@@ -11,21 +11,22 @@
     "test:extract": "python3 -m unittest discover -s tests -p 'test_*.py'",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "extractor:dev": "python3 -m extractor.local",
     "r2:cors": "node scripts/r2-cors.mjs",
-    "predev": "node scripts/worker.mjs",
-    "prebuild": "node scripts/worker.mjs",
+    "predev": "node scripts/pdf-worker.mjs",
+    "prebuild": "node scripts/pdf-worker.mjs",
     "test:browser": "playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "format:python": "python3 -m black api extractor tests",
     "format:python:check": "python3 -m black --check api extractor tests",
-    "gen:icons": "node scripts/generate-icons.mjs"
+    "gen:icons": "node scripts/generate-icons.mjs",
+    "test:local-extraction": "node scripts/check-local-extraction.mjs"
   },
   "dependencies": {
     "@ajoseph/app-launcher": "file:vendor/ajoseph-app-launcher-0.1.5.tgz",
     "@aws-sdk/client-s3": "^3.922.0",
     "@aws-sdk/s3-request-presigner": "^3.922.0",
+    "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "idb": "^8.0.3",
     "lucide-react": "^0.468.0",
@@ -35,7 +36,6 @@
     "postgres": "^3.4.9",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "workflow": "^4.0.1",
     "zod": "^4.1.12"
   },
   "devDependencies": {

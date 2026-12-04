@@ -1,4 +1,4 @@
-import "../scripts/load-config.mjs";
+import "../config/load-env.mjs";
 import {
   S3Client,
   PutObjectCommand,

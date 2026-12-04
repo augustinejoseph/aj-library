@@ -1,4 +1,4 @@
-import "../scripts/load-config.mjs";
+import "../config/load-env.mjs";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 let connection: ReturnType<typeof postgres> | undefined;

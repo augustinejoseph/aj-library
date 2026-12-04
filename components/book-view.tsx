@@ -80,6 +80,7 @@ export function BookView({
       [],
     ),
     [quote, setQuote] = useState<Quote>(),
+    [aiAvailable, setAiAvailable] = useState(true),
     [edit, setEdit] = useState(false),
     [fontSize, setFontSize] = useState(19),
     [cacheStatus, setCacheStatus] = useState(
@@ -164,8 +165,11 @@ export function BookView({
     })();
     if (online) {
       void historyRefresh().catch((e) => onError(String(e)));
-      void api<{ model: string }>("settings")
-        .then((s) => setModel(s.model))
+      void api<{ model: string; aiEnabled?: boolean }>("settings")
+        .then((s) => {
+          setModel(s.model);
+          setAiAvailable(s.aiEnabled !== false);
+        })
         .catch(() => {});
       void api<{ id: string; name: string }[]>("models")
         .then(setModelOptions)
@@ -896,7 +900,7 @@ export function BookView({
                 </label>
                 <button
                   className="primary"
-                  disabled={!online || busy || !model.trim()}
+                  disabled={!online || busy || !model.trim() || !aiAvailable}
                   onClick={() =>
                     work(async () => {
                       setQuote(
@@ -949,6 +953,7 @@ export function BookView({
                             }),
                           });
                           setQuote(undefined);
+                          await onRefresh();
                           await historyRefresh();
                         })
                       }
@@ -958,6 +963,15 @@ export function BookView({
                   </div>
                 )}
               </div>
+              <p className="muted">
+                Processing runs through this app’s requests. Keep the app open
+                to continue; saved work resumes when reopened.
+              </p>
+              {!aiAvailable && (
+                <p className="coverage-warning">
+                  AI processing is disabled in APP_CONFIG.
+                </p>
+              )}
               <h2>Generation history</h2>
               {history.length === 0 && (
                 <p className="muted">
@@ -1045,6 +1059,7 @@ export function BookView({
                                 `books/${book.id}/runs/${run.id}/retry`,
                                 { method: "POST" },
                               );
+                              await onRefresh();
                               await historyRefresh();
                             })
                           }

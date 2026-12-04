@@ -21,22 +21,25 @@ export async function runRecord(id: string) {
 }
 export const sourceKey = (bookId: string) => `books/${bookId}/source.json`;
 export const sourceFor = (id: string) => storage.json<Source>(sourceKey(id));
-export async function extractCall(payload: Record<string, unknown>) {
+export async function extractCall(
+  payload: Record<string, unknown>,
+  timeout = 180000,
+) {
   const body = JSON.stringify(payload),
     time = String(Math.floor(Date.now() / 1000));
-  const secret = process.env.EXTRACTOR_SECRET || "";
+  const secret = process.env.AUTH_SECRET || "";
   if (secret.length < 32)
-    throw new Error("EXTRACTOR_SECRET must have at least 32 characters");
-  const base = process.env.EXTRACTOR_URL || process.env.APP_URL;
-  if (!base) throw new Error("APP_URL is required for extraction");
-  const response = await fetch(`${base}/api/extract`, {
+    throw new Error("AUTH_SECRET must have at least 32 characters");
+  const base = process.env.AUTH_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (!base) throw new Error("AUTH_URL is required for extraction");
+  const response = await fetch(new URL("/api/extract", base), {
     method: "POST",
     body,
     headers: {
       "Content-Type": "application/json",
       "X-AJ-Time": time,
       "X-AJ-Signature": createHmac("sha256", secret)
-        .update(`${time}.${body}`)
+        .update(`aj-library-extractor:${time}.${body}`)
         .digest("hex"),
       ...(process.env.VERCEL_AUTOMATION_BYPASS_SECRET
         ? {
@@ -45,14 +48,14 @@ export async function extractCall(payload: Record<string, unknown>) {
           }
         : {}),
     },
-    signal: AbortSignal.timeout(280000),
+    signal: AbortSignal.timeout(Math.max(1000, timeout)),
   });
   const result = await response.json();
   if (!response.ok)
     throw new Error(result.error || "Extraction service failed");
   return result;
 }
-export async function inspectBook(id: string) {
+export async function inspectBook(id: string, timeout?: number) {
   const book = await bookRecord(id);
   if (book.status === "ready") return book.pageCount;
   if (book.status === "cancelled") return 0;
@@ -60,13 +63,16 @@ export async function inspectBook(id: string) {
     .update(books)
     .set({ status: "extracting", error: null })
     .where(and(eq(books.id, id), ne(books.status, "cancelled")));
-  const metadata = await extractCall({
-    action: "inspect",
-    download: await storage.read(book.key),
-    format: book.format,
-    hash: book.hash,
-    coverUpload: await storage.upload(`books/${id}/cover.png`, "image/png"),
-  });
+  const metadata = await extractCall(
+    {
+      action: "inspect",
+      download: await storage.read(book.key),
+      format: book.format,
+      hash: book.hash,
+      coverUpload: await storage.upload(`books/${id}/cover.png`, "image/png"),
+    },
+    timeout,
+  );
   await db()
     .update(books)
     .set({
@@ -78,7 +84,12 @@ export async function inspectBook(id: string) {
     .where(eq(books.id, id));
   return metadata.pageCount as number;
 }
-export async function extractRange(id: string, start: number, end: number) {
+export async function extractRange(
+  id: string,
+  start: number,
+  end: number,
+  timeout?: number,
+) {
   const book = await bookRecord(id),
     key = `books/${id}/ranges/${start}.json`;
   try {
@@ -95,20 +106,23 @@ export async function extractRange(id: string, start: number, end: number) {
     )
       throw error;
   }
-  await extractCall({
-    action: "range",
-    download: await storage.read(book.key),
-    format: book.format,
-    start,
-    end,
-    upload: await storage.upload(key, "application/json"),
-  });
+  await extractCall(
+    {
+      action: "range",
+      download: await storage.read(book.key),
+      format: book.format,
+      start,
+      end,
+      upload: await storage.upload(key, "application/json"),
+    },
+    timeout,
+  );
   await db()
     .update(books)
     .set({ extractedPages: sql`greatest(${books.extractedPages},${end})` })
     .where(eq(books.id, id));
 }
-export async function finishExtraction(id: string) {
+export async function finishExtraction(id: string, timeout?: number) {
   const book = await bookRecord(id);
   if (book.status === "cancelled") return;
   const sections: Section[] = [];
@@ -159,17 +173,20 @@ export async function finishExtraction(id: string) {
       .update(books)
       .set({ status: "converting" })
       .where(and(eq(books.id, id), ne(books.status, "cancelled")));
-    await extractCall({
-      action: "convert",
-      download: await storage.read(book.key),
-      format: "mobi",
-      title: book.title,
-      author: book.author,
-      upload: await storage.upload(
-        `books/${id}/converted.epub`,
-        "application/epub+zip",
-      ),
-    });
+    await extractCall(
+      {
+        action: "convert",
+        download: await storage.read(book.key),
+        format: "mobi",
+        title: book.title,
+        author: book.author,
+        upload: await storage.upload(
+          `books/${id}/converted.epub`,
+          "application/epub+zip",
+        ),
+      },
+      timeout,
+    );
   }
   await db()
     .update(books)

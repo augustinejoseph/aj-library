@@ -129,6 +129,35 @@ export function LibraryApp() {
   }, []);
   useEffect(() => {
     if (session !== "ready" || !online) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function advance() {
+      try {
+        const cached = await (await local()).getAll("books");
+        for (const book of cached.filter((b) => b.processing)) {
+          if (stopped) break;
+          await api(`books/${book.id}/process`, { method: "POST" });
+          if (!stopped) await refresh();
+        }
+      } catch (error) {
+        if (!stopped)
+          setError(
+            error instanceof Error
+              ? error.message
+              : "Processing paused; reopen the app to resume",
+          );
+      } finally {
+        if (!stopped) timer = setTimeout(advance, 3000);
+      }
+    }
+    void advance();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [session, online]);
+  useEffect(() => {
+    if (session !== "ready" || !online) return;
     const timer = setInterval(() => {
       void refresh().catch(() => {});
     }, 8000);
@@ -175,7 +204,7 @@ export function LibraryApp() {
       setMessage(
         result.duplicate
           ? "This book is already in your library."
-          : "Book added. Extraction is running; AI generation starts only when you choose.",
+          : "Book added. Extraction progresses while the app is open; AI generation starts only when you choose.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -367,7 +396,10 @@ export function LibraryApp() {
           <AppLauncher
             currentApp="library"
             registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
-            allowLocalhost={process.env.NODE_ENV === "development"}
+            allowLocalhost={
+              process.env.NODE_ENV === "development" &&
+              process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
+            }
           />
           <div className="owner">
             <span>{email[0]?.toUpperCase()}</span>
@@ -421,7 +453,10 @@ export function LibraryApp() {
                 registryUrl={
                   process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined
                 }
-                allowLocalhost={process.env.NODE_ENV === "development"}
+                allowLocalhost={
+                  process.env.NODE_ENV === "development" &&
+                  process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
+                }
                 iconOnly
               />
             </div>

@@ -1,4 +1,4 @@
-import "./scripts/load-config.mjs";
+import "./config/load-env.mjs";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { createHash } from "node:crypto";
@@ -26,7 +26,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (
         !email ||
         profile?.email_verified !== true ||
-        email !== process.env.ALLOWED_EMAIL?.trim().toLowerCase()
+        email !== process.env.AUTH_OWNER_EMAIL?.trim().toLowerCase()
       )
         return false;
       await db()

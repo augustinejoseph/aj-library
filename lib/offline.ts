@@ -13,6 +13,7 @@ export type CachedBook = Omit<Book, "createdAt"> & {
   source?: Source;
   versions?: Record<string, SectionCards[]>;
   cached?: boolean;
+  processing?: boolean;
 };
 interface Local extends DBSchema {
   books: { key: string; value: CachedBook };

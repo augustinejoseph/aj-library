@@ -3,18 +3,17 @@ import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  start: vi.fn(async () => ({ runId: "workflow-test" })),
   json: vi.fn(),
   put: vi.fn(),
   read: vi.fn(async () => "https://private.invalid/signed"),
   upload: vi.fn(async () => "https://private.invalid/upload"),
   head: vi.fn(async () => ({ ContentLength: 20 })),
+  get: vi.fn(),
 }));
 vi.mock("../auth", () => ({
   auth: mocks.auth,
   ownerId: (email: string) => email,
 }));
-vi.mock("workflow/api", () => ({ start: mocks.start }));
 vi.mock("../lib/storage", () => ({
   storage: {
     json: mocks.json,
@@ -22,12 +21,14 @@ vi.mock("../lib/storage", () => ({
     read: mocks.read,
     upload: mocks.upload,
     head: mocks.head,
+    get: mocks.get,
   },
 }));
 import { db, sql as connection } from "../lib/db";
 import { books, users, runs, results, attempts } from "../lib/schema";
 import { POST, GET } from "../app/api/library/[...path]/route";
-import { generateStep, prepareStep, publishStep } from "../workflows/steps";
+import { generateStep, prepareStep, publishStep } from "../lib/generation";
+import { processBook } from "../lib/processing";
 import { signQuote } from "../lib/quotes";
 import type { Source } from "../lib/model";
 const url = process.env.AJ_LIBRARY_TEST_DB;
@@ -102,11 +103,12 @@ async function newRun() {
 }
 describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
   beforeAll(async () => {
-    process.env.ALLOWED_EMAIL = owner;
+    process.env.AUTH_OWNER_EMAIL = owner;
     process.env.OPENROUTER_API_KEY = "test";
     process.env.AUTH_SECRET = "test-secret-is-at-least-32-characters";
     mocks.auth.mockResolvedValue({ user: { email: owner } });
     mocks.json.mockResolvedValue(source);
+    mocks.get.mockResolvedValue(Buffer.from(JSON.stringify(source.sections)));
     await db().insert(users).values({ id: owner, email: owner });
     await db()
       .insert(books)
@@ -266,12 +268,13 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     const first = await (await route(["books"], "POST", payload)).json();
     const second = await (await route(["books"], "POST", payload)).json();
     expect(first.book.id).toBe(second.book.id);
-    mocks.start.mockClear();
     for (let n = 0; n < 2; n++)
       expect(
         (await route(["books", first.book.id, "finalize"], "POST")).status,
       ).toBe(200);
-    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect((await (await route(["books", first.book.id])).json()).status).toBe(
+      "queued",
+    );
     expect(
       (await route(["books", first.book.id, "cancel-import"], "POST")).status,
     ).toBe(200);
@@ -281,7 +284,27 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     expect(
       (await route(["books", first.book.id, "retry-import"], "POST")).status,
     ).toBe(200);
-    expect(mocks.start).toHaveBeenCalledTimes(2);
+    expect((await (await route(["books", first.book.id])).json()).status).toBe(
+      "queued",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          pageCount: 1,
+          title: "Imported book",
+          author: "Author",
+          toc: [],
+        }),
+      ),
+    );
+    expect(
+      (await route(["books", first.book.id, "process"], "POST")).status,
+    ).toBe(200);
+    const imported = await (await route(["books", first.book.id])).json();
+    expect(imported.status).toBe("ready");
+    expect(imported.extractedPages).toBe(1);
+    expect(imported.processingLease).toBeNull();
   });
   it("creates a generation from its confirmed pricing snapshot and prevents duplicate starts", async () => {
     const id = randomUUID(),
@@ -294,14 +317,57 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
         total: 1,
         expires: Date.now() + 60000,
       });
-    mocks.start.mockClear();
     for (let n = 0; n < 2; n++)
       expect(
         (await route(["books", bookId, "runs"], "POST", { id, token })).status,
       ).toBe(200);
-    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(await db().select().from(runs).where(eq(runs.id, id))).toHaveLength(
+      1,
+    );
     const [run] = await db().select().from(runs).where(eq(runs.id, id));
     expect(run.model).toBe("confirmed-model");
     expect(run.estimate.cost).toBe(0.3);
+  });
+  it("finishes pending cards through a normal request and reuses completed sections", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          id: "request-based",
+          usage: { prompt_tokens: 10, completion_tokens: 20, cost: 0.01 },
+          choices: [{ message: { content: JSON.stringify(body) } }],
+        }),
+      ),
+    );
+    const replies = await Promise.all([
+      route(["books", bookId, "process"], "POST"),
+      route(["books", bookId, "process"], "POST"),
+    ]);
+    expect(replies.every((r) => r.status === 200)).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const history = await (await route(["books", bookId, "runs"])).json();
+    expect(
+      history.find((run: { model: string }) => run.model === "confirmed-model")
+        .status,
+    ).toBe("done");
+    await processBook(bookId);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [book] = await db().select().from(books).where(eq(books.id, bookId));
+    expect(book.processingLease).toBeNull();
+  });
+  it("waits for live requests and recovers expired leases", async () => {
+    await db()
+      .update(books)
+      .set({
+        processingLease: randomUUID(),
+        processingLeaseUntil: new Date(Date.now() + 60000),
+      })
+      .where(eq(books.id, bookId));
+    expect(await processBook(bookId)).toEqual({ busy: true });
+    await db()
+      .update(books)
+      .set({ processingLeaseUntil: new Date(0) })
+      .where(eq(books.id, bookId));
+    expect(await processBook(bookId)).toEqual({ busy: false });
   });
 });

@@ -39,7 +39,10 @@ const cards = [
     gaps: [],
   },
 ];
-async function mockLibrary(page: import("@playwright/test").Page) {
+async function mockLibrary(
+  page: import("@playwright/test").Page,
+  processing = false,
+) {
   const origin = test.info().project.use.baseURL!;
   const book = {
     id,
@@ -51,6 +54,7 @@ async function mockLibrary(page: import("@playwright/test").Page) {
     size: 100,
     key: "book",
     status: "ready",
+    processing,
     pageCount: 1,
     metadata: {},
     categories: ["Learning"],
@@ -67,7 +71,10 @@ async function mockLibrary(page: import("@playwright/test").Page) {
     const p = new URL(r.request().url()).pathname;
     let data: unknown = [];
     if (p.endsWith("/books")) data = [book];
-    else if (p.endsWith("/source")) data = { url: `${origin}/test-source` };
+    else if (p.endsWith("/process")) {
+      book.processing = false;
+      data = { busy: false };
+    } else if (p.endsWith("/source")) data = { url: `${origin}/test-source` };
     else if (p.endsWith("/file")) data = { url: `${origin}/test-original` };
     else if (p.endsWith("/cards")) data = { url: `${origin}/test-cards` };
     else if (p.endsWith("/settings")) data = { model: "test-model" };
@@ -161,4 +168,18 @@ test("phone layout keeps the library usable without horizontal overflow", async 
       .last(),
   ).toBeVisible();
   await page.screenshot({ path: "/tmp/aj-library-mobile.png", fullPage: true });
+});
+
+test("resumes pending processing through the app API after opening the library", async ({
+  page,
+}) => {
+  await mockLibrary(page, true);
+  const request = page.waitForRequest(
+    (r) => r.url().endsWith(`/books/${id}/process`) && r.method() === "POST",
+  );
+  await page.goto("/");
+  await request;
+  await expect(
+    page.getByRole("heading", { name: "Your library", exact: true }),
+  ).toBeVisible();
 });

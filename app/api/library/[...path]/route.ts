@@ -1,3 +1,4 @@
+import { aiEnabled, requireAI } from "@/lib/features";
 import { auth, ownerId } from "@/auth";
 import { allowed, sameOrigin } from "@/lib/access";
 import { db, sql as connection } from "@/lib/db";
@@ -15,18 +16,10 @@ import {
 import { sourceFor } from "@/lib/jobs";
 import { models, estimate, PROMPT_VERSION } from "@/lib/ai";
 import { signQuote, readQuote } from "@/lib/quotes";
-import { start } from "workflow/api";
-import { importBook, generateBook } from "@/workflows/books";
+import { processBook } from "@/lib/processing";
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 const uuid = z.string().uuid();
-async function launchImport(id: string) {
-  const job = await start(importBook, [id]);
-  await db()
-    .update(books)
-    .set({ workflowId: job.runId })
-    .where(eq(books.id, id));
-}
 async function handle(
   req: Request,
   { params }: { params: Promise<{ path: string[] }> },
@@ -49,6 +42,7 @@ async function handle(
           .from(settings)
           .where(eq(settings.owner, owner));
         return Response.json({
+          aiEnabled: aiEnabled(),
           model:
             row?.model || process.env.OPENROUTER_MODEL || "openai/gpt-4.1-mini",
         });
@@ -67,14 +61,32 @@ async function handle(
     if (p[0] !== "books")
       return Response.json({ error: "Not found" }, { status: 404 });
     if (p.length === 1) {
-      if (method === "GET")
+      if (method === "GET") {
+        const library = await db()
+          .select()
+          .from(books)
+          .where(eq(books.owner, owner))
+          .orderBy(desc(books.createdAt));
+        const active = await db()
+          .select({ bookId: runs.bookId })
+          .from(runs)
+          .innerJoin(books, eq(runs.bookId, books.id))
+          .where(
+            and(
+              eq(books.owner, owner),
+              inArray(runs.status, ["queued", "running"]),
+            ),
+          );
+        const pending = new Set(active.map((r) => r.bookId));
         return Response.json(
-          await db()
-            .select()
-            .from(books)
-            .where(eq(books.owner, owner))
-            .orderBy(desc(books.createdAt)),
+          library.map((book) => ({
+            ...book,
+            processing:
+              pending.has(book.id) ||
+              ["queued", "extracting", "converting"].includes(book.status),
+          })),
         );
+      }
       if (method === "POST") {
         const data = z
           .object({
@@ -148,6 +160,8 @@ async function handle(
         return Response.json({ ok: true });
       }
     }
+    if (p[2] === "process" && method === "POST")
+      return Response.json(await processBook(id));
     if (p[2] === "finalize" && method === "POST") {
       if (book.status !== "uploading")
         return Response.json({ book, duplicate: true });
@@ -156,24 +170,10 @@ async function handle(
         await storage.remove(book.key);
         throw new Error("Uploaded size differs from the declared size");
       }
-      const [claimed] = await db()
+      await db()
         .update(books)
         .set({ status: "queued", error: null })
-        .where(and(eq(books.id, id), eq(books.status, "uploading")))
-        .returning();
-      if (claimed)
-        try {
-          await launchImport(id);
-        } catch (error) {
-          await db()
-            .update(books)
-            .set({
-              status: "failed",
-              error: "Could not enqueue extraction; retry import.",
-            })
-            .where(eq(books.id, id));
-          throw error;
-        }
+        .where(and(eq(books.id, id), eq(books.status, "uploading")));
       return Response.json({ ok: true });
     }
     if (p[2] === "cancel-import" && method === "POST") {
@@ -202,15 +202,6 @@ async function handle(
         .returning();
       if (!claimed)
         throw new Error("Only a failed or cancelled import can be retried");
-      try {
-        await launchImport(id);
-      } catch (error) {
-        await db()
-          .update(books)
-          .set({ status: "failed", error: "Could not enqueue extraction" })
-          .where(eq(books.id, id));
-        throw error;
-      }
       return Response.json({ ok: true });
     }
     if (p[2] === "source" && method === "GET")
@@ -271,13 +262,14 @@ async function handle(
         );
       }
       if (p.length === 3 && method === "POST") {
+        requireAI();
         const body = z
           .object({ id: uuid, token: z.string().max(10000) })
           .parse(await req.json());
         const quote = readQuote(body.token);
         if (quote.bookId !== id || quote.sourceVersion !== book.sourceVersion)
           throw new Error("Estimate does not match this book");
-        const claimed = await connection().begin(async (tx) => {
+        await connection().begin(async (tx) => {
           await tx`select pg_advisory_xact_lock(hashtextextended(${id},0))`;
           const [old] = await tx`select * from runs where id=${body.id}`;
           if (old) {
@@ -291,20 +283,6 @@ async function handle(
           await tx`insert into runs(id,"bookId",model,"sourceVersion","promptVersion",status,pricing,estimate,total) values(${body.id},${id},${quote.model},${quote.sourceVersion},${PROMPT_VERSION},'queued',${JSON.stringify(quote.pricing)}::jsonb,${JSON.stringify(quote.estimate)}::jsonb,${quote.total})`;
           return true;
         });
-        if (claimed)
-          try {
-            const job = await start(generateBook, [body.id]);
-            await db()
-              .update(runs)
-              .set({ workflowId: job.runId })
-              .where(eq(runs.id, body.id));
-          } catch (error) {
-            await db()
-              .update(runs)
-              .set({ status: "failed", error: "Could not enqueue generation" })
-              .where(eq(runs.id, body.id));
-            throw error;
-          }
         return Response.json({ id: body.id });
       }
       const runId = uuid.parse(p[3]);
@@ -341,11 +319,12 @@ async function handle(
         return Response.json({ ok: true });
       }
       if (p[4] === "retry" && method === "POST") {
+        requireAI();
         if (run.status !== "failed")
           throw new Error(
             "Only failed runs can be retried; cancelled runs remain archived",
           );
-        const claimed = await connection().begin(async (tx) => {
+        await connection().begin(async (tx) => {
           await tx`select pg_advisory_xact_lock(hashtextextended(${id},0))`;
           const [active] =
             await tx`select id from runs where "bookId"=${id} and status in ('queued','running')`;
@@ -357,20 +336,6 @@ async function handle(
             await tx`update runs set status='queued',error=null where id=${runId} and status='failed' returning id`;
           return rows.length > 0;
         });
-        if (claimed)
-          try {
-            const job = await start(generateBook, [runId]);
-            await db()
-              .update(runs)
-              .set({ workflowId: job.runId })
-              .where(eq(runs.id, runId));
-          } catch (error) {
-            await db()
-              .update(runs)
-              .set({ status: "failed", error: "Retry could not be queued" })
-              .where(eq(runs.id, runId));
-            throw error;
-          }
         return Response.json({ ok: true });
       }
     }

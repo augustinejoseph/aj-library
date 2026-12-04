@@ -3,9 +3,10 @@ import json
 import hmac
 import hashlib
 import time
+import os
 import unittest
 from unittest.mock import Mock, patch
-from api.extract import handler
+from api.extract import handler, config
 
 
 class EndpointTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class EndpointTests(unittest.TestCase):
         request.rfile = io.BytesIO(body)
         request.wfile = io.BytesIO()
         with (
-            patch("api.extract.config", return_value={"EXTRACTOR_SECRET": "s" * 32}),
+            patch("api.extract.config", return_value={"AUTH_SECRET": "s" * 32}),
             patch("api.extract.execute", return_value={"ok": True}) as execute,
         ):
             handler.do_POST(request)
@@ -35,7 +36,9 @@ class EndpointTests(unittest.TestCase):
     def test_signed_request_and_expiry(self):
         stamp = str(int(time.time()))
         signature = hmac.new(
-            b"s" * 32, stamp.encode() + b"." + b'{"action":"inspect"}', hashlib.sha256
+            b"s" * 32,
+            b"aj-library-extractor:" + stamp.encode() + b"." + b'{"action":"inspect"}',
+            hashlib.sha256,
         ).hexdigest()
         request, execute = self.call(signature, stamp)
         request.send_response.assert_called_with(200)
@@ -43,3 +46,30 @@ class EndpointTests(unittest.TestCase):
         request, execute = self.call(signature, "0")
         request.send_response.assert_called_with(401)
         execute.assert_not_called()
+
+
+class ConfigTests(unittest.TestCase):
+    def test_matches_health_config_wrappers_and_explicit_overrides(self):
+        data = json.dumps(
+            {"AUTH_SECRET": "json-secret", "AUTH_OWNER_EMAIL": "owner@example.com"}
+        )
+        for raw in [
+            data,
+            "'" + data + "'",
+            "APP_CONFIG='" + data + "'",
+            json.dumps(data),
+        ]:
+            with patch.dict(
+                os.environ, {"APP_CONFIG": raw, "AUTH_SECRET": "explicit"}, clear=True
+            ):
+                result = config()
+                self.assertEqual(result["AUTH_SECRET"], "explicit")
+                self.assertEqual(result["AUTH_OWNER_EMAIL"], "owner@example.com")
+
+    def test_malformed_config_does_not_disclose_values(self):
+        with patch.dict(
+            os.environ, {"APP_CONFIG": '{"AUTH_SECRET":"private-value",}'}, clear=True
+        ):
+            with self.assertRaises(ValueError) as error:
+                config()
+            self.assertNotIn("private-value", str(error.exception))

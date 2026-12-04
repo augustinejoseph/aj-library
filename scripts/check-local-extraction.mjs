@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, writeFileSync, rmSync } from "node:fs";
+const python =
+  process.platform === "win32"
+    ? ".venv/Scripts/python.exe"
+    : ".venv/bin/python";
+assert.ok(
+  existsSync(python),
+  "Create .venv and install requirements.txt before this check",
+);
+const pdf = execFileSync(python, [
+  "-c",
+  'import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((72,72),"A useful idea with arguments and caveats."); d.set_metadata({"title":"Local import check","author":"Test author"}); sys.stdout.buffer.write(d.tobytes())',
+]);
+const uploaded = new Map();
+const storage = createServer(async (req, res) => {
+  if (req.method === "GET") {
+    res.end(pdf);
+    return;
+  }
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  uploaded.set(req.url, Buffer.concat(chunks));
+  res.end();
+});
+storage.listen(0, "127.0.0.1");
+await once(storage, "listening");
+const objectOrigin = `http://127.0.0.1:${storage.address().port}`;
+const origin = "http://localhost:3105",
+  secret = randomBytes(32).toString("hex");
+writeFileSync(
+  "tsconfig.extraction-check.json",
+  JSON.stringify({ extends: "./tsconfig.json" }),
+);
+let output = "";
+const app = spawn(
+  process.execPath,
+  ["node_modules/next/dist/bin/next", "dev", "--port", "3105"],
+  {
+    env: {
+      ...process.env,
+      AUTH_SECRET: secret,
+      AUTH_URL: origin,
+      NEXT_PUBLIC_APP_URL: origin,
+      LIBRARY_CONFIG_FILE: ".env.example",
+      LIBRARY_TEST_DIST_DIR: ".next/extraction-check",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  },
+);
+app.stdout.on("data", (data) => {
+  output = (output + data).slice(-4000);
+});
+app.stderr.on("data", (data) => {
+  output = (output + data).slice(-4000);
+});
+async function call(payload) {
+  const body = JSON.stringify(payload),
+    time = String(Math.floor(Date.now() / 1000));
+  const r = await fetch(`${origin}/api/extract`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-AJ-Time": time,
+      "X-AJ-Signature": createHmac("sha256", secret)
+        .update(`aj-library-extractor:${time}.${body}`)
+        .digest("hex"),
+    },
+    body,
+  });
+  const data = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(data));
+  return data;
+}
+try {
+  const deadline = Date.now() + 60000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    if (app.exitCode !== null) throw new Error(output);
+    try {
+      if ((await fetch(origin)).ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.ok(ready, output);
+  const unsigned = await fetch(`${origin}/api/extract`, {
+    method: "POST",
+    body: "{}",
+  });
+  assert.equal(unsigned.status, 401);
+  const meta = await call({
+    action: "inspect",
+    download: `${objectOrigin}/book`,
+    format: "pdf",
+    hash: createHash("sha256").update(pdf).digest("hex"),
+    coverUpload: `${objectOrigin}/cover`,
+  });
+  assert.equal(meta.title, "Local import check");
+  assert.equal(meta.pageCount, 1);
+  assert.ok(uploaded.get("/cover").length > 0);
+  const result = await call({
+    action: "range",
+    download: `${objectOrigin}/book`,
+    format: "pdf",
+    start: 0,
+    end: 1,
+    upload: `${objectOrigin}/source`,
+  });
+  assert.equal(result.count, 1);
+  const sections = JSON.parse(uploaded.get("/source"));
+  assert.ok(sections[0].paragraphs.some((p) => p.text.includes("useful idea")));
+  console.log(
+    "Same-origin PDF inspection/extraction and unsigned-request rejection passed.",
+  );
+} finally {
+  if (app.exitCode === null) {
+    const exited = once(app, "exit");
+    app.kill("SIGTERM");
+    await exited;
+  }
+  await new Promise((resolve) => storage.close(resolve));
+  rmSync("tsconfig.extraction-check.json", { force: true });
+}

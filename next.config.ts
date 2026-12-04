@@ -1,7 +1,18 @@
-import "./scripts/load-config.mjs";
-import { withWorkflow } from "workflow/next";
-export default withWorkflow({
+import "./config/load-env.mjs";
+
+const config = {
+  distDir: process.env.LIBRARY_TEST_DIST_DIR || ".next",
+  typescript: {
+    tsconfigPath: process.env.LIBRARY_TEST_DIST_DIR
+      ? "tsconfig.extraction-check.json"
+      : "tsconfig.json",
+  },
   transpilePackages: ["@ajoseph/app-launcher"],
+  async rewrites() {
+    return process.env.NODE_ENV === "development"
+      ? [{ source: "/api/extract", destination: "/api/local-extract" }]
+      : [];
+  },
   async headers() {
     return [
       {
@@ -34,4 +45,5 @@ export default withWorkflow({
       },
     ];
   },
-});
+};
+export default config;

@@ -38,7 +38,8 @@ export const books = pgTable(
       .$type<ReadingState>()
       .notNull()
       .default({ progress: {}, annotations: [] }),
-    workflowId: text(),
+    processingLease: uuid(),
+    processingLeaseUntil: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("owner_book_hash").on(t.owner, t.hash)],
@@ -59,7 +60,6 @@ export const runs = pgTable("runs", {
   total: integer().notNull(),
   completed: integer().notNull().default(0),
   error: text(),
-  workflowId: text(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 export const results = pgTable(

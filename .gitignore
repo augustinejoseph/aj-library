@@ -26,10 +26,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Workflow / generated browser assets
-.swc/
-.workflow-data/
-app/.well-known/workflow/
+# Generated browser assets
 public/pdf.worker.min.mjs
 
 # Tests and coverage
@@ -47,3 +44,9 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Legacy generated caches remain private after removing the Workflow SDK.
+.swc/
+.workflow-data/
+
+tsconfig.extraction-check.json

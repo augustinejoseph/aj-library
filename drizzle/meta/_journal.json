@@ -15,6 +15,13 @@
       "when": 1796377757521,
       "tag": "0001_mixed_charles_xavier",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796380856874,
+      "tag": "0002_amazing_elektra",
+      "breakpoints": true
     }
   ]
 }

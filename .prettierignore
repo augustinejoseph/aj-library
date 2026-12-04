@@ -13,12 +13,15 @@ htmlcov/
 test-results/
 playwright-report/
 blob-report/
-.swc/
-.workflow-data/
-app/.well-known/workflow/
 public/pdf.worker.min.mjs
 package-lock.json
 next-env.d.ts
 vendor/
 # Applied migrations and snapshots must keep their checksums.
 drizzle/
+
+# Legacy generated caches remain private after removing the Workflow SDK.
+.swc/
+.workflow-data/
+
+tsconfig.extraction-check.json
