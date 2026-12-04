@@ -2,7 +2,9 @@ import { test, expect } from "@playwright/test";
 async function toggleActions(page: import("@playwright/test").Page) {
   if (page.viewportSize()!.width <= 760) {
     if (await page.locator(".sidebar").isVisible())
-      await page.getByRole("button", { name: "Close sidebar" }).click();
+      await page
+        .getByRole("button", { name: "Close sidebar", exact: true })
+        .click();
     else await page.getByRole("button", { name: "Expand sidebar" }).click();
   } else await page.locator(".app-menu summary").click();
 }
@@ -242,7 +244,9 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   });
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.locator(".sidebar .wordmark").click();
-  await page.getByRole("button", { name: "Close sidebar" }).click();
+  await page
+    .getByRole("button", { name: "Close sidebar", exact: true })
+    .click();
   await expect(page.locator(".category-filter summary")).toContainText(
     "Learning",
   );
@@ -316,10 +320,17 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   );
   await page.locator(".reader-viewport").click({ position: { x: 30, y: 30 } });
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  await expect(page.locator(".topbar")).toBeHidden();
+  await expect(
+    page.getByRole("link", { name: "Back to library", exact: true }),
+  ).toBeHidden();
   await page.getByRole("button", { name: "Show reader controls" }).click();
   await expect(page.locator(".book-detail")).not.toHaveClass(
     /reader-immersive/,
   );
+  await expect(
+    page.getByRole("link", { name: "Back to library", exact: true }),
+  ).toBeVisible();
   await reader.hover();
   await page.mouse.wheel(0, 120);
   await expect(page.locator(".canvas-navigation span")).toContainText(
@@ -399,7 +410,9 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   const bookmark = page.getByRole("button", { name: "Bookmark", exact: true });
   await expect(bookmark).toHaveCSS("color", "rgb(138, 150, 144)");
   await toggleActions(page);
-  await page.getByRole("button", { name: "Close sidebar" }).click();
+  await page
+    .getByRole("button", { name: "Close sidebar", exact: true })
+    .click();
   await expect(page.locator(".sidebar")).toBeHidden();
   await toggleActions(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -537,8 +550,37 @@ test("mobile actions live in the full-height sidebar", async ({ page }) => {
   const bounds = await page.locator(".sidebar").boundingBox();
   expect(bounds!.y).toBe(0);
   expect(bounds!.height).toBe(844);
-  await page.getByRole("button", { name: "Close sidebar" }).click();
+  const install = await page.locator(".sidebar .install-app").boundingBox();
+  const add = await page.locator(".sidebar .add-book").boundingBox();
+  expect(install!.width).toBe(add!.width);
+  expect(install!.width).toBeGreaterThan(230);
+  await expect(page.locator(".sidebar .install-app")).toHaveText("Install app");
+  await page
+    .getByRole("button", { name: "Close sidebar from outside" })
+    .click({ position: { x: 380, y: 400 } });
+  await expect(page.locator(".sidebar")).toBeHidden();
   await expect(
     page.getByRole("button", { name: "Sync library", exact: true }),
   ).toBeVisible();
+});
+
+test("book back link returns to the filtered library and Apps matches Sync", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/?category=Learning");
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  const sync = page
+    .getByRole("button", { name: "Sync library", exact: true })
+    .locator("svg");
+  const apps = page
+    .getByRole("button", { name: "Open application directory" })
+    .locator("svg");
+  expect((await apps.boundingBox())!.width).toBe(
+    (await sync.boundingBox())!.width,
+  );
+  await page
+    .getByRole("link", { name: "Back to library", exact: true })
+    .click();
+  await expect(page).toHaveURL("/?category=Learning");
 });

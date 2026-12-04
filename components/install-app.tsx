@@ -7,7 +7,7 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-export function InstallApp() {
+export function InstallApp({ showLabel = false }: { showLabel?: boolean }) {
   const [prompt, setPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [instructions, setInstructions] = useState("");
@@ -115,6 +115,7 @@ export function InstallApp() {
         >
           <path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5" />
         </svg>
+        {showLabel && <span>{busy ? "Installing…" : "Install app"}</span>}
       </button>
       <dialog ref={dialog} className="install-dialog" aria-labelledby={heading}>
         <h2 id={heading}>Install AJ Library</h2>

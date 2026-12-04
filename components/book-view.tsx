@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
 import { createPortal } from "react-dom";
@@ -65,6 +66,7 @@ export function BookView({
   onTabChange: setTab,
   sectionNumber,
   menuTarget,
+  backHref,
 }: {
   book: CachedBook;
   online: boolean;
@@ -75,6 +77,7 @@ export function BookView({
   onTabChange: (tab: string) => void;
   sectionNumber?: number;
   menuTarget: HTMLElement | null;
+  backHref: string;
 }) {
   const [controls, setControls] = useState(true);
   const [fromEnd, setFromEnd] = useState(false);
@@ -362,6 +365,10 @@ export function BookView({
     <section
       className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
     >
+      <AppLink className="reader-back" href={backHref}>
+        <ChevronLeft size={17} />
+        Back to library
+      </AppLink>
       {menuTarget &&
         createPortal(
           <div

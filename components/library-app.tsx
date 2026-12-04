@@ -93,6 +93,17 @@ export function LibraryApp() {
   const [syncing, setSyncing] = useState(false);
   const refreshPending = useRef<Promise<void> | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (sidebarCollapsed || session !== "ready") return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest(".sidebar, .sidebar-toggle, dialog, .modal-backdrop"))
+        setSidebarCollapsed(true);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [sidebarCollapsed, session]);
+
   async function refresh() {
     if (refreshPending.current) return refreshPending.current;
     setSyncing(true);
@@ -384,7 +395,7 @@ export function LibraryApp() {
   );
   const headerActions = (
     <div className="header-actions">
-      <InstallApp />
+      <InstallApp showLabel={isMobile} />
       <button
         className="primary add-book"
         disabled={!online || busy}
@@ -433,6 +444,13 @@ export function LibraryApp() {
     );
   return (
     <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+      {isMobile && !sidebarCollapsed && (
+        <button
+          className="sidebar-backdrop"
+          aria-label="Close sidebar from outside"
+          onClick={() => setSidebarCollapsed(true)}
+        />
+      )}
       <aside className="sidebar" id="library-sidebar" inert={sidebarCollapsed}>
         <AppLink className="wordmark plain" href={libraryHref}>
           <span className="brand-icon">
@@ -554,6 +572,7 @@ export function LibraryApp() {
               />
             </button>
             <AppLauncher
+              iconOnly
               currentApp="library"
               registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
               allowLocalhost={
@@ -588,6 +607,7 @@ export function LibraryApp() {
           <p className="notice">Opening book…</p>
         ) : chosen ? (
           <BookView
+            backHref={libraryHref}
             menuTarget={bookMenuTarget}
             key={chosen.id}
             book={chosen}
