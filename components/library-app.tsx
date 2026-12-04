@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ThemePicker, themes, type Theme } from "./theme-picker";
 import { SelectDropdown } from "./dropdown";
 import { AppLink } from "./app-link";
 import { bookPath, bookViews, navigate } from "@/lib/routes";
@@ -10,6 +11,7 @@ import {
   BookOpen,
   Plus,
   Search,
+  ArrowDownWideNarrow,
   Library,
   Bookmark,
   LogOut,
@@ -42,6 +44,7 @@ export function LibraryApp() {
   const tab = bookViews.find((view) => view === parts[3]) || "read";
   const category = params.get("category") || "";
   const query = params.get("q") || "";
+  const sort = params.get("sort") || "newest";
   const filter = ["all", "reading", "saved", "unread", "finished"].includes(
     params.get("filter") || "",
   )
@@ -49,6 +52,7 @@ export function LibraryApp() {
     : "all";
   const settingsOpen = pathname === "/settings";
   const libraryQuery = new URLSearchParams();
+  if (sort !== "newest") libraryQuery.set("sort", sort);
   if (category) libraryQuery.set("category", category);
   if (query) libraryQuery.set("q", query);
   if (filter !== "all") libraryQuery.set("filter", filter);
@@ -83,6 +87,20 @@ export function LibraryApp() {
     null,
   );
   const [isMobile, setIsMobile] = useState(false);
+  const [theme, setTheme] = useState<Theme>("white");
+  const changeTheme = (value: Theme) => {
+    setTheme(value);
+    document.documentElement.dataset.theme = value;
+    try {
+      localStorage.setItem("aj-library-theme", value);
+    } catch {}
+  };
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("aj-library-theme");
+      if (themes.includes(saved as Theme)) changeTheme(saved as Theme);
+    } catch {}
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
@@ -355,17 +373,27 @@ export function LibraryApp() {
           Object.values(b.state.progress).some((p) => p.completed.length)
         ? "reading"
         : "unread";
-  const visible = books.filter(
-    (b) =>
-      (!category || b.categories.includes(category)) &&
-      `${b.title} ${b.author}`.toLowerCase().includes(query.toLowerCase()) &&
-      (filter === "all" ||
-        filter === bookStatus(b) ||
-        (filter === "saved" &&
-          b.state.annotations.some(
-            (a) => !a.deleted && a.kind === "bookmark",
-          ))),
-  );
+  const visible = books
+    .filter(
+      (b) =>
+        (!category || b.categories.includes(category)) &&
+        `${b.title} ${b.author}`.toLowerCase().includes(query.toLowerCase()) &&
+        (filter === "all" ||
+          filter === bookStatus(b) ||
+          (filter === "saved" &&
+            b.state.annotations.some(
+              (a) => !a.deleted && a.kind === "bookmark",
+            ))),
+    )
+    .sort((a, b) => {
+      if (sort === "title") return a.title.localeCompare(b.title);
+      if (sort === "author")
+        return (
+          a.author.localeCompare(b.author) || a.title.localeCompare(b.title)
+        );
+      const order = a.createdAt.localeCompare(b.createdAt);
+      return sort === "oldest" ? order : -order;
+    });
   const menuActions = (
     <div
       className="app-menu-items"
@@ -603,6 +631,8 @@ export function LibraryApp() {
           <BookView
             backHref={libraryHref}
             mobile={isMobile}
+            theme={theme}
+            onThemeChange={changeTheme}
             menuTarget={bookMenuTarget}
             key={chosen.id}
             book={chosen}
@@ -621,35 +651,29 @@ export function LibraryApp() {
         ) : (
           <section className="shelf">
             <div className="library-tools">
-              {isMobile ? (
-                <SelectDropdown
-                  className="mobile-book-filter"
-                  label="Book filter"
-                  value={filter}
-                  options={[
-                    { value: "all", label: "All books" },
-                    { value: "unread", label: "Unread" },
-                    { value: "reading", label: "Reading" },
-                    { value: "finished", label: "Finished" },
-                    { value: "saved", label: "Bookmarked" },
-                  ]}
-                  onChange={setFilter}
-                />
-              ) : (
-                <div className="tabs">
-                  {["all", "unread", "reading", "finished"].map((f) => (
-                    <button
-                      className={filter === f ? "selected" : ""}
-                      key={f}
-                      onClick={() => setFilter(f)}
-                    >
-                      {f === "all"
-                        ? "All books"
-                        : f[0].toUpperCase() + f.slice(1)}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <SelectDropdown
+                className="book-filter"
+                label="Book filter"
+                value={filter}
+                options={[
+                  { value: "all", label: "All books" },
+                  { value: "unread", label: "Unread" },
+                  { value: "reading", label: "Reading" },
+                  { value: "finished", label: "Finished" },
+                  { value: "saved", label: "Bookmarked" },
+                ]}
+                onChange={setFilter}
+              />
+              <SelectDropdown
+                className="category-filter"
+                label="Category"
+                value={category}
+                options={[
+                  { value: "", label: "All categories" },
+                  ...categories.map((value) => ({ value, label: value })),
+                ]}
+                onChange={setCategory}
+              />
               <div
                 className={`library-search${searchOpen || query ? " search-open" : ""}`}
               >
@@ -687,17 +711,22 @@ export function LibraryApp() {
                   />
                 </label>
               </div>
+              <SelectDropdown
+                className="sort-control"
+                label="Sort books"
+                value={sort}
+                icon={<ArrowDownWideNarrow size={18} />}
+                onChange={(value) =>
+                  updateFilter({ sort: value === "newest" ? "" : value })
+                }
+                options={[
+                  { value: "newest", label: "Newest first" },
+                  { value: "oldest", label: "Oldest first" },
+                  { value: "title", label: "Title A–Z" },
+                  { value: "author", label: "Author A–Z" },
+                ]}
+              />
             </div>
-            <SelectDropdown
-              className="category-filter"
-              label="Category"
-              value={category}
-              options={[
-                { value: "", label: "All categories" },
-                ...categories.map((value) => ({ value, label: value })),
-              ]}
-              onChange={setCategory}
-            />
             <div className="book-grid">
               {visible.map((b) => (
                 <BookTile
@@ -742,12 +771,19 @@ export function LibraryApp() {
             aria-labelledby="settings-title"
             className="modal"
           >
-            <h2 id="settings-title">AI settings</h2>
+            <h2 id="settings-title">Settings</h2>
             <p className="muted">
               Choose your default provider and model. Requests use the
               configured OpenRouter API key. You can change the model before
               each generation.
             </p>
+            <div className="theme-setting">
+              <span>Reading theme</span>
+              <ThemePicker value={theme} onChange={changeTheme} />
+              <small className="muted">
+                Applies across the app and is saved on this device.
+              </small>
+            </div>
             <ModelPicker
               model={model}
               models={modelOptions}

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ThemePicker, type Theme } from "./theme-picker";
 import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
@@ -8,6 +9,7 @@ import { ReaderCanvas } from "./reader-canvas";
 import { ModelPicker } from "./model-picker";
 import {
   BookOpen,
+  Type,
   Layers,
   Bookmark,
   Download,
@@ -68,6 +70,8 @@ export function BookView({
   menuTarget,
   backHref,
   mobile,
+  theme,
+  onThemeChange,
 }: {
   book: CachedBook;
   online: boolean;
@@ -80,6 +84,8 @@ export function BookView({
   menuTarget: HTMLElement | null;
   backHref: string;
   mobile: boolean;
+  theme: Theme;
+  onThemeChange: (theme: Theme) => void;
 }) {
   const [controls, setControls] = useState(true);
   const [fromEnd, setFromEnd] = useState(false);
@@ -485,30 +491,23 @@ export function BookView({
       ) : (
         <>
           <div className="reader-toolbar">
-            <div className="tabs">
-              {[
-                { key: "read", label: "Read book", icon: BookOpen },
-                { key: "cards", label: "Idea cards", icon: Layers },
-                { key: "notes", label: "Notes & bookmarks", icon: Bookmark },
-                { key: "processing", label: "AI processing", icon: RefreshCw },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  className={tab === t.key ? "selected" : ""}
-                  onClick={() => setTab(t.key)}
-                >
-                  <t.icon size={16} />
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <SelectDropdown
+              className="book-view-picker"
+              label="Book view"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "read", label: "Read book" },
+                { value: "cards", label: "Idea cards" },
+                { value: "notes", label: "Notes & bookmarks" },
+                { value: "processing", label: "AI processing" },
+              ]}
+            />
             <small className="cache-status">
               <CloudOff size={14} />
               {cacheStatus}
             </small>
-          </div>
-          {tab === "read" && (
-            <div className="reading-layout">
+            {tab === "read" && (
               <aside className="contents-panel">
                 <Dropdown
                   className="contents-menu"
@@ -546,6 +545,10 @@ export function BookView({
                   </div>
                 </Dropdown>
               </aside>
+            )}
+          </div>
+          {tab === "read" && (
+            <div className="reading-layout">
               <div className="reader-column">
                 <div className="reader-controls">
                   <button
@@ -583,6 +586,7 @@ export function BookView({
                   {book.format !== "pdf" && (
                     <div className="text-size-control">
                       <SelectDropdown
+                        icon={<Type size={18} />}
                         label="Text size"
                         value={String(fontSize)}
                         onChange={(value) => setFontSize(Number(value))}
@@ -595,6 +599,7 @@ export function BookView({
                       />
                     </div>
                   )}
+                  <ThemePicker value={theme} onChange={onThemeChange} compact />
                 </div>
                 {!section ? (
                   <p>Loading reader…</p>

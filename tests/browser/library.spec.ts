@@ -6,6 +6,10 @@ async function toggleActions(page: import("@playwright/test").Page) {
     await page.getByRole("button", { name, exact: true }).click();
   } else await page.getByRole("button", { name: "Expand sidebar" }).click();
 }
+async function chooseView(page: import("@playwright/test").Page, name: string) {
+  await page.getByRole("button", { name: "Book view", exact: true }).click();
+  await page.getByRole("button", { name, exact: true }).click();
+}
 const id = "11111111-1111-4111-8111-111111111111",
   version = "22222222-2222-4222-8222-222222222222";
 const source = {
@@ -49,6 +53,7 @@ const cards = [
 async function mockLibrary(
   page: import("@playwright/test").Page,
   processing = false,
+  extraBook = false,
 ) {
   const origin = test.info().project.use.baseURL!;
   const book = {
@@ -79,7 +84,19 @@ async function mockLibrary(
   await page.route("**/api/library/**", async (r) => {
     const p = new URL(r.request().url()).pathname;
     let data: unknown = [];
-    if (p.endsWith("/books")) data = [book];
+    if (p.endsWith("/books"))
+      data = extraBook
+        ? [
+            book,
+            {
+              ...book,
+              id: "33333333-3333-4333-8333-333333333333",
+              title: "A First Book",
+              author: "Z. Writer",
+              createdAt: "2020-01-01T00:00:00.000Z",
+            },
+          ]
+        : [book];
     else if (p.endsWith("/process")) {
       book.processing = false;
       data = { busy: false };
@@ -114,7 +131,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   await expect(page.locator(".library-tools")).toBeVisible();
   await page.getByRole("link", { name: /The Practice of Learning/ }).click();
   await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Idea cards", exact: true }).click();
+  await chooseView(page, "Idea cards");
   await expect(
     page.getByRole("heading", { name: "Practice with intention" }),
   ).toBeVisible();
@@ -140,9 +157,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
     .getByRole("textbox", { name: "Note text" })
     .fill("Remember this offline.");
   await page.getByRole("button", { name: "Save note", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Notes & bookmarks", exact: true })
-    .click();
+  await chooseView(page, "Notes & bookmarks");
   await expect(page.getByText("Remember this offline.")).toBeVisible();
   await page.screenshot({ path: "/tmp/aj-library-reader.png", fullPage: true });
   await toggleActions(page);
@@ -319,6 +334,8 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await page.locator(".reader-viewport").click({ position: { x: 30, y: 30 } });
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   await expect(page.locator(".topbar")).toBeHidden();
+  const fullBounds = await page.locator(".reader-immersive").boundingBox();
+  expect(fullBounds).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   await expect(
     page.getByRole("link", { name: "Back to library", exact: true }),
   ).toBeHidden();
@@ -423,7 +440,7 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   await expect(
     page.getByRole("button", { name: "Claude test", exact: true }),
   ).toBeVisible();
-  await page.getByRole("heading", { name: "AI settings" }).click();
+  await page.getByRole("heading", { name: "Settings" }).click();
   await expect(page.locator(".field details[open]")).toHaveCount(0);
   await page.getByRole("button", { name: "Model", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -442,9 +459,7 @@ test("book URLs, filters, tabs and browser history survive reloads", async ({
     `/books/${id}/read?category=Learning&q=Practice`,
   );
   await book.click();
-  await page
-    .getByRole("button", { name: "Notes & bookmarks", exact: true })
-    .click();
+  await chooseView(page, "Notes & bookmarks");
   await expect(page).toHaveURL(
     `/books/${id}/notes?category=Learning&q=Practice`,
   );
@@ -452,7 +467,7 @@ test("book URLs, filters, tabs and browser history survive reloads", async ({
   await expect(
     page.getByRole("heading", { name: "Your notes & bookmarks", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Idea cards", exact: true }).click();
+  await chooseView(page, "Idea cards");
   await expect(page).toHaveURL(
     `/books/${id}/cards?category=Learning&q=Practice`,
   );
@@ -598,7 +613,7 @@ test("mobile search expands beside All books and back shares the top toolbar", a
     name: "Search titles and authors",
   });
   await expect(search).toBeHidden();
-  const filter = await page.locator(".mobile-book-filter").boundingBox();
+  const filter = await page.locator(".book-filter").boundingBox();
   const icon = await page
     .getByRole("button", { name: "Search library", exact: true })
     .boundingBox();
@@ -627,4 +642,86 @@ test("mobile search expands beside All books and back shares the top toolbar", a
   await expect(page.locator(".book-detail > .reader-back")).toHaveCount(0);
   await back.click();
   await expect(page.locator(".library-tools")).toBeVisible();
+});
+
+test("library controls share a row and sorting changes book order", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page, false, true);
+  await page.goto("/");
+  const controls = ["Book filter", "Category", "Search library", "Sort books"];
+  const bounds = await Promise.all(
+    controls.map((name) =>
+      page.getByRole("button", { name, exact: true }).boundingBox(),
+    ),
+  );
+  expect(
+    Math.max(...bounds.map((b) => b!.y)) - Math.min(...bounds.map((b) => b!.y)),
+  ).toBeLessThan(8);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Sort books", exact: true }).click();
+  await page.getByRole("button", { name: "Title A–Z", exact: true }).click();
+  await expect(page.locator(".book-grid .book-tile h3").first()).toHaveText(
+    "A First Book",
+  );
+  await page.reload();
+  await expect(page.locator(".book-grid .book-tile h3").first()).toHaveText(
+    "A First Book",
+  );
+});
+
+test("reader themes persist app-wide and fullscreen fills a tablet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  await expect(
+    page.getByRole("button", { name: "Book view", exact: true }),
+  ).toHaveText("Read book");
+  await expect(
+    page.getByRole("button", { name: "Text size", exact: true }),
+  ).toHaveText("");
+  for (const mode of ["Dark", "Paper", "White", "AMOLED"]) {
+    await page
+      .getByRole("button", { name: "Reading theme", exact: true })
+      .click();
+    await page.getByRole("button", { name: mode, exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-theme",
+      mode.toLowerCase(),
+    );
+  }
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "amoled");
+  await expect(page.locator(".reader-canvas")).toHaveCSS(
+    "background-color",
+    "rgb(0, 0, 0)",
+  );
+  await page.getByRole("button", { name: "Hide reader controls" }).click();
+  await expect(page.locator(".topbar")).toBeHidden();
+  const fullscreen = await page.locator(".reader-immersive").boundingBox();
+  expect(fullscreen).toEqual({ x: 0, y: 0, width: 834, height: 1194 });
+  const canvas = await page.locator(".reader-canvas").boundingBox();
+  expect(canvas!.width).toBe(834);
+  await page.screenshot({ path: "/tmp/aj-library-amoled-tablet.png" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.locator(".reader-canvas")).toHaveCSS("width", "1000px");
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await page.getByRole("button", { name: "Show reader controls" }).click();
+  await page.goto("/settings");
+  await expect(
+    page.getByRole("button", { name: "Reading theme", exact: true }),
+  ).toHaveText("AMOLED");
+  await page
+    .getByRole("button", { name: "Reading theme", exact: true })
+    .click();
+  await page.getByRole("button", { name: "White", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "white");
 });

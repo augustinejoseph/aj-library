@@ -66,7 +66,9 @@ export function SelectDropdown({
   label,
   disabled,
   className = "",
+  icon,
 }: {
+  icon?: React.ReactNode;
   value: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
@@ -76,16 +78,18 @@ export function SelectDropdown({
 }) {
   return (
     <Dropdown
-      className={`select-dropdown ${className}`}
+      className={`select-dropdown ${icon ? "icon-select" : ""} ${className}`}
       label={label}
       disabled={disabled}
       summary={
-        <>
-          <span>
-            {options.find((option) => option.value === value)?.label || value}
-          </span>
-          <ChevronDown size={16} />
-        </>
+        icon || (
+          <>
+            <span>
+              {options.find((option) => option.value === value)?.label || value}
+            </span>
+            <ChevronDown size={16} />
+          </>
+        )
       }
     >
       <div
