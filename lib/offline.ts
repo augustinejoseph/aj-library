@@ -76,7 +76,14 @@ export async function mergeBooks(remote: CachedBook[]) {
     for (const entry of pending)
       if (entry.bookId === book.id)
         state = applyMutation(state, entry.mutation);
-    await tx.objectStore("books").put({ ...old, ...book, state });
+    const merged = { ...old, ...book, state };
+    if (old && old.sourceVersion !== book.sourceVersion) {
+      delete merged.source;
+      merged.cached = false;
+    }
+    if (book.activeVersion && !merged.versions?.[book.activeVersion])
+      merged.cached = false;
+    await tx.objectStore("books").put(merged);
   }
   const all = await tx.objectStore("books").getAll();
   await tx.done;
@@ -162,16 +169,22 @@ export async function fetchCards(id: string, version: string) {
 export async function fetchSource(id: string) {
   return api<Source>(`books/${id}/source`);
 }
-export async function cacheBook(book: CachedBook) {
+export async function cacheBook(
+  book: CachedBook,
+  onProgress?: (completed: number, label: string) => void,
+) {
   const db = await local();
+  onProgress?.(0, "Saving book text…");
   let source = book.source;
   if (!source) source = await fetchSource(book.id);
+  onProgress?.(1, "Saving idea cards…");
   const versions = { ...book.versions };
   if (book.activeVersion && !versions[book.activeVersion])
     versions[book.activeVersion] = await fetchCards(
       book.id,
       book.activeVersion,
     );
+  onProgress?.(2, "Saving original book…");
   if (!(await db.get("assets", `${book.id}:original`))) {
     const { url } = await api<{ url: string }>(`books/${book.id}/file`);
     const r = await fetch(url);
@@ -181,6 +194,10 @@ export async function cacheBook(book: CachedBook) {
   const tx = db.transaction("books", "readwrite"),
     latest = await tx.store.get(book.id);
   if (!latest) throw new Error("Library session ended");
+  if (latest.sourceVersion !== book.sourceVersion)
+    throw new Error(
+      "Book updated while saving. Reopen it to save the latest copy.",
+    );
   const saved = {
     ...latest,
     source,
@@ -189,6 +206,7 @@ export async function cacheBook(book: CachedBook) {
   };
   await tx.store.put(saved);
   await tx.done;
+  onProgress?.(3, "Saved offline");
   return saved;
 }
 

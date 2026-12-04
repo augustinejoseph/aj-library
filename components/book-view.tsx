@@ -87,6 +87,8 @@ export function BookView({
   theme: Theme;
   onThemeChange: (theme: Theme) => void;
 }) {
+  const [cacheProgress, setCacheProgress] = useState<number | null>(null);
+  const [cacheRetry, setCacheRetry] = useState(0);
   const [controls, setControls] = useState(true);
   const [fromEnd, setFromEnd] = useState(false);
   const [resetRevision, setResetRevision] = useState(0);
@@ -178,11 +180,45 @@ export function BookView({
         const db = await local();
         let saved = book;
         if (online) {
-          if (!book.source) {
-            const source = await fetchSource(book.id);
-            if (alive) setSource(source);
+          const text = book.source || (await fetchSource(book.id));
+          if (alive) setSource(text);
+          if (book.format === "pdf") {
+            if (
+              "serviceWorker" in navigator &&
+              process.env.NODE_ENV === "production"
+            ) {
+              await new Promise<void>((resolve, reject) => {
+                const worker = navigator.serviceWorker;
+                const ready = () => {
+                  if (!worker.controller) return;
+                  clearTimeout(timer);
+                  worker.removeEventListener("controllerchange", ready);
+                  resolve();
+                };
+                const timer = setTimeout(() => {
+                  worker.removeEventListener("controllerchange", ready);
+                  reject(
+                    new Error(
+                      "Offline reader is not ready. Retry saving this book.",
+                    ),
+                  );
+                }, 15000);
+                worker.addEventListener("controllerchange", ready);
+                void worker.ready.then(ready);
+              });
+            }
+            await import("pdfjs-dist");
           }
-          saved = await cacheBook(book);
+          saved = await cacheBook(
+            { ...book, source: text },
+            (completed, label) => {
+              if (alive) {
+                setCacheProgress(completed);
+                setCacheStatus(label);
+              }
+            },
+          );
+          void navigator.storage?.persist?.().catch(() => {});
         }
         if (!saved.source)
           throw new Error(
@@ -198,6 +234,7 @@ export function BookView({
         }
       } catch (e) {
         if (alive) {
+          setCacheProgress(null);
           setCacheStatus("Offline copy incomplete");
           onError(String(e));
         }
@@ -218,7 +255,14 @@ export function BookView({
     return () => {
       alive = false;
     };
-  }, [book.id, book.status, online]);
+  }, [
+    book.id,
+    book.status,
+    book.sourceVersion,
+    book.activeVersion,
+    online,
+    cacheRetry,
+  ]);
   useEffect(() => {
     if (!version) {
       setCards([]);
@@ -503,10 +547,6 @@ export function BookView({
                 { value: "processing", label: "AI processing" },
               ]}
             />
-            <small className="cache-status">
-              <CloudOff size={14} />
-              {cacheStatus}
-            </small>
             {tab === "read" && (
               <aside className="contents-panel">
                 <Dropdown
@@ -545,6 +585,22 @@ export function BookView({
                   </div>
                 </Dropdown>
               </aside>
+            )}
+          </div>
+          <div className="offline-save" role="status">
+            <CloudOff size={12} />
+            <span>{cacheStatus}</span>
+            {cacheProgress !== null && cacheProgress < 3 && (
+              <progress
+                aria-label="Offline download progress"
+                max={3}
+                value={cacheProgress}
+              />
+            )}
+            {online && cacheStatus === "Offline copy incomplete" && (
+              <button onClick={() => setCacheRetry((value) => value + 1)}>
+                Retry
+              </button>
             )}
           </div>
           {tab === "read" && (

@@ -67,6 +67,7 @@ async function mockLibrary(
   page: import("@playwright/test").Page,
   processing = false,
   extraBook = false,
+  format = "epub",
 ) {
   const origin = test.info().project.use.baseURL!;
   const book = {
@@ -75,7 +76,7 @@ async function mockLibrary(
     hash: "a".repeat(64),
     title: "The Practice of Learning",
     author: "A. Reader",
-    format: "epub",
+    format,
     size: 100,
     key: "book",
     status: "ready",
@@ -271,9 +272,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   });
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.locator(".sidebar .wordmark").click();
-  await page
-    .getByRole("button", { name: "Close sidebar", exact: true })
-    .click();
+  await expect(page.locator(".sidebar")).toBeHidden();
   await expect(page.locator(".category-filter summary")).toContainText(
     "Learning",
   );
@@ -734,6 +733,10 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   }
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "amoled");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+    "content",
+    "#000000",
+  );
   await expect(page.locator(".reader-canvas")).toHaveCSS(
     "background-color",
     "rgb(0, 0, 0)",
@@ -789,3 +792,152 @@ for (const width of [390, 1280]) {
     ).toBeVisible();
   });
 }
+
+test("sidebar selections close it and reader dropdowns consume outside taps", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page
+    .getByRole("button", { name: "Currently reading", exact: true })
+    .click();
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await expect(page).toHaveURL(/filter=reading/);
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.getByRole("button", { name: /All books/ }).click();
+  await openBook(page);
+  const bookmark = page.getByRole("button", { name: "Bookmark", exact: true });
+  for (const name of ["Contents", "Book view"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    const bounds = await bookmark.boundingBox();
+    await page.mouse.click(
+      bounds!.x + bounds!.width / 2,
+      bounds!.y + bounds!.height / 2,
+    );
+    await expect(page.locator(".reader-toolbar details[open]")).toHaveCount(0);
+    await expect(bookmark).toBeVisible();
+    await expect(bookmark.locator("svg")).toHaveAttribute("fill", "none");
+  }
+});
+
+test("login has Apps, friendly network errors, and a Google loader", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/session", (route) => route.abort());
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Continue with Google" }),
+  ).toBeVisible();
+  await expect(page.locator(".welcome")).not.toContainText("TypeError");
+  await expect(page.locator(".login-apps .aj-spaces-trigger")).toBeVisible();
+  await page.route("**/api/auth/providers", (route) =>
+    route.fulfill({ json: { google: { id: "google", type: "oauth" } } }),
+  );
+  await page.route("**/api/auth/csrf", (route) =>
+    route.fulfill({ json: { csrfToken: "test" } }),
+  );
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/api/auth/signin/google?*", async (route) => {
+    await pending;
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await expect(
+    page.getByRole("button", { name: "Connecting to Google…" }),
+  ).toBeDisabled();
+  await expect(page.locator(".welcome .sync-spin")).toBeVisible();
+  finish();
+  await expect(
+    page.getByRole("button", { name: "Continue with Google" }),
+  ).toBeEnabled();
+});
+
+test("book upload shows transfer progress until finalization", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/");
+  await expect(page.locator(".library-tools")).toBeVisible();
+  await page.route("**/api/library/books", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({
+      json: {
+        book: { id },
+        uploadUrl: `${test.info().project.use.baseURL}/test-upload`,
+        mime: "application/epub+zip",
+      },
+    });
+  });
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/test-upload", async (route) => {
+    await pending;
+    await route.fulfill({ status: 200, body: "" });
+  });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "upload.epub",
+    mimeType: "application/epub+zip",
+    buffer: Buffer.from("test book contents"),
+  });
+  await expect(page.getByText("Uploading book", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("progressbar", { name: "Book upload progress" }),
+  ).toBeVisible();
+  finish();
+  await expect(page).toHaveURL(new RegExp(`/books/${id}/read`));
+  await expect(
+    page.getByRole("progressbar", { name: "Book upload progress" }),
+  ).toHaveCount(0);
+});
+
+test("PDF rendering survives an offline reload after saving the book", async ({
+  page,
+  context,
+}) => {
+  await mockLibrary(page, false, false, "pdf");
+  const stream = "BT /F1 18 Tf 40 100 Td (An offline PDF fixture) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
+    .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  await page.route("**/test-original", (route) =>
+    route.fulfill({ body: pdf, contentType: "application/pdf" }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
+  await expect(page.locator(".pdf-page canvas")).toHaveAttribute(
+    "width",
+    "600",
+  );
+  await page.unroute("**/api/auth/session");
+  await page.unroute("**/api/library/**");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator(".pdf-page canvas")).toHaveAttribute(
+    "width",
+    "600",
+  );
+  await expect(page.getByText(/PDF preview unavailable/)).toHaveCount(0);
+});

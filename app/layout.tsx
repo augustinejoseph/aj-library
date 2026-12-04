@@ -12,7 +12,10 @@ export const metadata: Metadata = {
   },
   icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
 };
-export const viewport: Viewport = { themeColor: "#244c3f" };
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
+  viewportFit: "cover",
+};
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">

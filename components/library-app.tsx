@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { uploadFile } from "@/lib/upload";
 import { ThemePicker, themes, type Theme } from "./theme-picker";
 import { SelectDropdown } from "./dropdown";
 import { AppLink } from "./app-link";
@@ -15,6 +16,7 @@ import {
   Library,
   Bookmark,
   LogOut,
+  LoaderCircle,
   WifiOff,
   RefreshCw,
   Settings,
@@ -101,6 +103,30 @@ export function LibraryApp() {
       if (themes.includes(saved as Theme)) changeTheme(saved as Theme);
     } catch {}
   }, []);
+  useEffect(() => {
+    const color = {
+      white: "#ffffff",
+      paper: "#faf1df",
+      dark: "#202526",
+      amoled: "#000000",
+    }[theme];
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", color);
+    document
+      .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+      ?.setAttribute(
+        "content",
+        theme === "dark" || theme === "amoled"
+          ? "black-translucent"
+          : "default",
+      );
+  }, [theme]);
+  const [signingIn, setSigningIn] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    label: string;
+    percent?: number;
+  } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
@@ -179,10 +205,21 @@ export function LibraryApp() {
           }
         } else if (mounted) {
           setSession("signed-out");
-          setError(String(e));
+          setError(
+            navigator.onLine
+              ? "Unable to connect. Please try signing in again."
+              : "You’re offline. Connect to sign in or open a saved library.",
+          );
         }
       }
-    })();
+    })().catch(() => {
+      if (mounted) {
+        setSession("signed-out");
+        setError(
+          "Unable to open device storage. Please enable browser storage and try again.",
+        );
+      }
+    });
     const cleared = () => {
       setBooks([]);
       setSelected(null);
@@ -258,7 +295,8 @@ export function LibraryApp() {
     setError("");
     try {
       validateUpload(file.name, file.size);
-      setMessage("Checking your book…");
+      setMessage("");
+      setUploadProgress({ label: "Preparing book…" });
       const hash = Array.from(
         new Uint8Array(
           await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
@@ -276,16 +314,11 @@ export function LibraryApp() {
         body: JSON.stringify({ name: file.name, size: file.size, hash }),
       });
       if (result.uploadUrl) {
-        setMessage("Uploading original to your private library…");
-        const r = await fetch(result.uploadUrl, {
-          method: "PUT",
-          body: file,
-          headers: { "Content-Type": result.mime! },
-        });
-        if (!r.ok)
-          throw new Error(
-            "Upload failed. Check your R2 CORS configuration and retry.",
-          );
+        setUploadProgress({ label: "Uploading book", percent: 0 });
+        await uploadFile(result.uploadUrl, file, result.mime!, (percent) =>
+          setUploadProgress({ label: "Uploading book", percent }),
+        );
+        setUploadProgress({ label: "Finishing upload…" });
         await api(`books/${result.book.id}/finalize`, { method: "POST" });
       }
       await refresh();
@@ -299,10 +332,13 @@ export function LibraryApp() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setUploadProgress(null);
       if (input.current) input.current.value = "";
     }
   }
   async function login() {
+    setSigningIn(true);
+    setError("");
     try {
       if (localStorage.getItem("aj-library-signout-pending")) {
         await signOut({ redirect: false });
@@ -311,6 +347,8 @@ export function LibraryApp() {
       await signIn("google");
     } catch {
       setError("Connect to the internet to sign in.");
+    } finally {
+      setSigningIn(false);
     }
   }
   async function logout() {
@@ -401,6 +439,17 @@ export function LibraryApp() {
       </button>
     </div>
   );
+  const appLauncher = (
+    <AppLauncher
+      iconOnly
+      currentApp="library"
+      registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
+      allowLocalhost={
+        process.env.NODE_ENV === "development" &&
+        process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
+      }
+    />
+  );
   if (session === "loading")
     return (
       <main className="welcome">
@@ -411,12 +460,19 @@ export function LibraryApp() {
   if (session === "signed-out")
     return (
       <main className="welcome">
+        <div className="login-apps">{appLauncher}</div>
         <div className="wordmark">
           <BookOpen /> AJ Library
         </div>
         <h1>Welcome to AJ Library</h1>
-        <button className="primary" onClick={login}>
-          Continue with Google
+        <button
+          className="primary"
+          onClick={login}
+          disabled={signingIn}
+          aria-busy={signingIn}
+        >
+          {signingIn && <LoaderCircle size={17} className="sync-spin" />}
+          {signingIn ? "Connecting to Google…" : "Continue with Google"}
         </button>
         <InstallApp />
         {error && (
@@ -435,7 +491,15 @@ export function LibraryApp() {
           onClick={() => setSidebarCollapsed(true)}
         />
       )}
-      <aside className="sidebar" id="library-sidebar" inert={sidebarCollapsed}>
+      <aside
+        className="sidebar"
+        id="library-sidebar"
+        inert={sidebarCollapsed}
+        onClick={(event) => {
+          if ((event.target as Element).closest("button, a"))
+            setSidebarCollapsed(true);
+        }}
+      >
         <AppLink className="wordmark plain" href={libraryHref}>
           <span className="brand-icon">
             <BookOpen size={21} />
@@ -573,17 +637,24 @@ export function LibraryApp() {
                 className={syncing ? "sync-spin" : undefined}
               />
             </button>
-            <AppLauncher
-              iconOnly
-              currentApp="library"
-              registryUrl={process.env.NEXT_PUBLIC_AJ_REGISTRY_URL || undefined}
-              allowLocalhost={
-                process.env.NODE_ENV === "development" &&
-                process.env.NEXT_PUBLIC_AJ_LOCAL_DEVELOPMENT === "true"
-              }
-            />
+            {appLauncher}
           </div>
         </header>
+        {uploadProgress && (
+          <div className="upload-progress" role="status">
+            <span>{uploadProgress.label}</span>
+            <small>
+              {uploadProgress.percent === undefined
+                ? ""
+                : `${uploadProgress.percent}%`}
+            </small>
+            <progress
+              aria-label="Book upload progress"
+              max={100}
+              value={uploadProgress.percent}
+            />
+          </div>
+        )}
         {error && (
           <div className="notice error" role="alert">
             {error}

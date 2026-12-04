@@ -1,5 +1,6 @@
-const CACHE = "aj-library-shell-v2";
+const CACHE = "aj-library-shell-v3";
 const APP_ASSETS = [
+  "/pdf.worker.min.mjs",
   "/manifest.webmanifest",
   "/icon.svg",
   "/icons/icon-192.png",

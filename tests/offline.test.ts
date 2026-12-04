@@ -82,3 +82,59 @@ it("clears all private stores and prevents in-flight remote refresh from restori
   expect(await db.count("queue")).toBe(0);
   expect(await db.get("meta", "owner")).toBeUndefined();
 });
+
+it("saves every section, active cards, and the original before marking a book offline", async () => {
+  const { cacheBook } = await import("../lib/offline");
+  const full = { ...book, sourceVersion: "source-1", activeVersion: "cards-1" };
+  await (await local()).put("books", full);
+  const source = {
+    version: "source-1",
+    sections: [{ id: "p1" }, { id: "p2" }],
+  };
+  const cards = [{ sectionId: "p2", cards: [] }];
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith("/source")) return Response.json(source);
+    if (url.endsWith("/cards")) return Response.json(cards);
+    if (url.endsWith("/file"))
+      return Response.json({ url: "https://example.com/book" });
+    return new Response("whole original");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const progress = vi.fn();
+  const saved = await cacheBook(full, progress);
+  expect(saved.cached).toBe(true);
+  expect(saved.source).toEqual(source);
+  expect(saved.versions?.["cards-1"]).toEqual(cards);
+  expect(
+    await (await (await local()).get("assets", "book:original"))!.text(),
+  ).toBe("whole original");
+  expect(progress.mock.calls.map((call) => call[0])).toEqual([0, 1, 2, 3]);
+  fetcher.mockClear();
+  await cacheBook(saved);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("does not mark an incomplete download offline and invalidates updated source content", async () => {
+  const { cacheBook } = await import("../lib/offline");
+  const full = {
+    ...book,
+    sourceVersion: "old",
+    source: { version: "old", sections: [], warnings: [] },
+  };
+  await (await local()).put("books", full);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/file")
+        ? Response.json({ url: "https://example.com/book" })
+        : new Response("failed", { status: 503 }),
+    ),
+  );
+  await expect(cacheBook(full)).rejects.toThrow(
+    "Could not cache original book",
+  );
+  expect((await (await local()).get("books", "book"))?.cached).not.toBe(true);
+  const [updated] = await mergeBooks([{ ...book, sourceVersion: "new" }]);
+  expect(updated.cached).toBe(false);
+  expect(updated.source).toBeUndefined();
+});

@@ -22,10 +22,22 @@ export function Dropdown({
       const menu = ref.current;
       if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
     };
-    document.addEventListener("pointerdown", outside, true);
+    const consumeOutside = (event: Event) => {
+      const menu = ref.current;
+      if (!menu?.open || menu.contains(event.target as Node)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.type === "click") {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", consumeOutside, true);
+    document.addEventListener("click", consumeOutside, true);
     document.addEventListener("focusin", outside);
     return () => {
-      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("pointerdown", consumeOutside, true);
+      document.removeEventListener("click", consumeOutside, true);
       document.removeEventListener("focusin", outside);
     };
   }, []);
