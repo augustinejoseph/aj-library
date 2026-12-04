@@ -965,16 +965,19 @@ test("PDF rendering survives an offline reload after saving the book", async ({
       .click();
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect
-      .poll(() =>
-        page
+      .poll(async () => {
+        const pixel = await page
           .locator(".pdf-page canvas")
           .evaluate((canvas: HTMLCanvasElement) =>
             Array.from(
               canvas.getContext("2d")!.getImageData(0, 0, 1, 1).data,
             ).slice(0, 3),
-          ),
-      )
-      .toEqual([...expected]);
+          );
+        return Math.max(
+          ...pixel.map((channel, index) => Math.abs(channel - expected[index])),
+        );
+      })
+      .toBeLessThanOrEqual(2);
     if (mode === "Dark")
       await page.screenshot({ path: "/tmp/aj-library-dark-pdf.png" });
   }

@@ -42,7 +42,6 @@ export function PdfPage({
         canvas: el,
         canvasContext: context,
         viewport,
-        background,
         pageColors: theme === "white" ? undefined : { background, foreground },
       });
       await render.promise;
