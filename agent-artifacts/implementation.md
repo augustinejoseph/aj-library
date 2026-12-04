@@ -18,21 +18,20 @@ All three periodic paths skip hidden documents. Initial load, reconnect, manual 
 
 ## Validation
 
-Latest reader validation on 2026-12-05:
+Latest follow-up validation on 2026-12-05:
 
 - Production build, TypeScript and formatting checks passed.
-- All 13 focused browser checks passed, covering pagination, touch gestures and section boundaries, typography/font loading, theme persistence, tablet fullscreen, dropdown dismissal, offline PDF rendering and fixed pill height/order.
-- Theme matrix checks exercise White, Paper, Dark and AMOLED in regular and fullscreen modes at 390px, 834px and 1280px. They compare pill/popup surfaces, selected option/section/expanded-trigger colors, selected text color and borderless resting icons.
-- A 61-section fixture verifies full list access, navigation to the last section, automatic visibility of the current row, and absence of section inputs. Desktop/tablet checks verify the back link and borderless book-view picker share a row while retaining the chevron.
-- Font-menu checks verify options stay within the scrollable typography popup while pill height remains fixed. Inspected mobile screenshots of the revised dark-theme sections list and expanded font menu.
+- Ten focused browser checks passed across the reader/home follow-up: non-fullscreen side clicks, flush sticky section headers at multiple scroll positions, full-row mobile search, equal home-card heights and bookmark/unbookmark/delete actions at 390px and 1280px, library sorting, pagination and all-theme reader popups at phone/tablet/desktop sizes.
+- Ten unit checks passed across deletion API and local cache suites, including ownership/origin failures, active processing leases, storage failure handling, targeted asset/queue removal and stale-refresh suppression.
+- Existing theme, typography, pill sizing/order and offline PDF browser coverage passed during the preceding reader refinement. Home screenshots were inspected at mobile size with long title/author fixtures.
 
-Physical devices, Safari-specific fullscreen behavior and live R2 operations were not exercised; browser checks use API fixtures. Unrelated unit and database suites were not rerun for these reader UI changes.
+Physical devices, Safari-specific fullscreen behavior and live R2 operations were not exercised. Browser checks use API fixtures; deletion tests mock storage/database operations. The live database integration suite was not run.
 
 ## Fixed reader refinement
 
 The author/metadata/title heading and visible progress controls have been removed. The breadcrumb displays the title. The three-dot menu after Add a book contains edit, original download, mark-finished, reset-progress, settings and sign-out. Native disclosure keyboard behavior and Escape remain available; selecting an action closes the menu.
 
-The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill stays visible in both modes; side taps turn pages in fullscreen. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
+The reading canvas uses CSS columns inside a clipped, viewport-sized surface. Its footer reports the rendered page count within the current source section. Wheel/trackpad, touch swipe, arrow/Page keys, space and footer buttons turn pages. Reaching a boundary navigates to the adjacent source section; backward navigation enters its last rendered page. Double tap the center to toggle fullscreen, or use the explicit fullscreen button. The bottom pill stays visible in both modes; side taps turn pages in both reader modes. Passage tools do not toggle controls, and ordinary text selection is preserved during single taps. A recognized center double tap clears selection before toggling fullscreen.
 
 Within-section page position is remembered on this device. Reset progress clears those positions for the book and returns to the first page. Changing typography, viewport dimensions or loading a selected font recalculates pagination. Within-section page indexes do not sync between devices; section progress continues to sync normally.
 
@@ -70,3 +69,11 @@ Swipe endings suppress compatibility clicks, so a swipe cannot also open control
 The three bundled fonts are served locally, with source attribution in `public/fonts/README.txt` and license notices beside the files. Shell cache v4 includes the font assets; font-loading completion triggers reader measurement so pagination follows the actual glyph metrics.
 
 The upload API derives a safe R2 filename from the initial book title and retains the UUID directory for isolation. It stores the complete key in the book record. Existing uploads and duplicate records retain their original keys; no storage migration is performed.
+
+## Home cards, search and section header follow-up
+
+The library uses equal grid-row heights, two-line titles, single-line authors and reserved progress space. Each card keeps its real destination link and separate bookmark/unbookmark and delete icon buttons. Whole-book bookmarks use target `book` in the original-version annotation stream; the notes view opens the book for these entries. Offline availability is an accessible cloud-download icon. Mobile search hides filter, category and sort dropdowns while expanded and takes the full toolbar width.
+
+The sections popup has no outer padding above its sticky header; padding sits inside the header and list. Side-click page navigation works outside fullscreen while preserving text selection and interactive passage controls.
+
+Deletion requires an online connection and a confirmation explaining that notes and progress are removed. Server deletion checks ownership/origin and locks the row before checking the processing lease. Storage deletion precedes cascading database deletion. The client removes its local assets, mutations and page offsets after success and records a tombstone against stale refreshes. These changes do not perform live storage deletions during tests.

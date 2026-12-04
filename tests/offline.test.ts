@@ -138,3 +138,29 @@ it("does not mark an incomplete download offline and invalidates updated source 
   expect(updated.cached).toBe(false);
   expect(updated.source).toBeUndefined();
 });
+
+it("deleting a book removes its private cache and queued edits without touching another book", async () => {
+  const { deleteLocalBook } = await import("../lib/offline");
+  const database = await local();
+  await database.put("books", { ...book, id: "other" });
+  await database.put("assets", new Blob(["cover"]), "book:cover");
+  await database.put("assets", new Blob(["original"]), "book:original");
+  await database.put("assets", new Blob(["keep"]), "other:cover");
+  await saveMutation(book.id, {
+    id: crypto.randomUUID(),
+    kind: "bookmark",
+    annotationId: crypto.randomUUID(),
+    version: "original",
+    target: "book",
+    text: "Book",
+    baseRevision: 0,
+    deleted: false,
+  });
+  await deleteLocalBook(book.id);
+  expect(await database.get("books", book.id)).toBeUndefined();
+  expect(await database.getAllKeys("assets")).toEqual(["other:cover"]);
+  expect(await database.count("queue")).toBe(0);
+  expect(await database.get("books", "other")).toBeDefined();
+  await mergeBooks([book]);
+  expect(await database.get("books", book.id)).toBeUndefined();
+});

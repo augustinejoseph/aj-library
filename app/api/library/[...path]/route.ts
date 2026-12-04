@@ -149,6 +149,32 @@ async function handle(
       return Response.json({ error: "Book not found" }, { status: 404 });
     if (p.length === 2) {
       if (method === "GET") return Response.json(book);
+      if (method === "DELETE") {
+        await db().transaction(async (tx) => {
+          const [locked] = await tx
+            .select()
+            .from(books)
+            .where(and(eq(books.id, id), eq(books.owner, owner)))
+            .for("update");
+          if (!locked) throw new Error("Book not found");
+          if (
+            locked.processingLeaseUntil &&
+            locked.processingLeaseUntil > new Date()
+          )
+            throw new Error(
+              "Book is processing; try deleting again when it finishes",
+            );
+          await Promise.all([
+            storage.remove(`books/${id}/cover.png`),
+            storage.remove(`books/${id}/converted.epub`),
+          ]);
+          await storage.remove(locked.key);
+          await tx
+            .delete(books)
+            .where(and(eq(books.id, id), eq(books.owner, owner)));
+        });
+        return Response.json({ ok: true });
+      }
       if (method === "PATCH") {
         const data = z
           .object({
@@ -387,4 +413,10 @@ async function handle(
     );
   }
 }
-export { handle as GET, handle as POST, handle as PATCH, handle as PUT };
+export {
+  handle as GET,
+  handle as POST,
+  handle as PATCH,
+  handle as PUT,
+  handle as DELETE,
+};

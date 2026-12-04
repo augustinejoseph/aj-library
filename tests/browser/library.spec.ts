@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { applyMutation } from "../../lib/model";
 async function dismissSidebar(page: import("@playwright/test").Page) {
   if (await page.locator(".sidebar").isVisible()) {
     const size = page.viewportSize()!;
@@ -135,6 +136,7 @@ async function mockLibrary(
       contentType: "application/epub+zip",
     }),
   );
+  return book;
 }
 test("library, source-linked cards, offline reload, and offline notes", async ({
   page,
@@ -657,7 +659,7 @@ test("book back link returns to the filtered library and Apps matches Sync", asy
   await expect(page).toHaveURL("/?category=Learning");
 });
 
-test("mobile search expands beside All books and back shares the top toolbar", async ({
+test("mobile search fills its row and back shares the top toolbar", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -680,6 +682,11 @@ test("mobile search expands beside All books and back shares the top toolbar", a
     .getByRole("button", { name: "Search library", exact: true })
     .click();
   await expect(search).toBeFocused();
+  for (const selector of [".book-filter", ".category-filter", ".sort-control"])
+    await expect(page.locator(selector)).toBeHidden();
+  const tools = (await page.locator(".library-tools").boundingBox())!;
+  const expanded = (await page.locator(".library-search").boundingBox())!;
+  expect(expanded.width).toBeCloseTo(tools.width, 0);
   await search.fill("Practice");
   await search.blur();
   await expect(search).toBeVisible();
@@ -1461,3 +1468,112 @@ for (const width of [390, 834, 1280]) {
     await page.screenshot({ path: `/tmp/aj-reader-refined-${width}.png` });
   });
 }
+
+for (const width of [390, 1280]) {
+  test(`home cards keep equal heights and expose icon actions at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    const book = await mockLibrary(page, false, true);
+    book.title =
+      "A much longer book title that takes more than two lines to display in a small library card";
+    book.author = "An author with a long name that should not stretch the card";
+    Object.assign(book, { cached: true, activeVersion: null });
+    await page.route(`**/api/library/books/${id}/sync`, async (route) => {
+      for (const mutation of route.request().postDataJSON())
+        book.state = applyMutation(book.state, mutation) as typeof book.state;
+      await route.fulfill({ json: book.state });
+    });
+    await page.goto("/");
+    await dismissSidebar(page);
+    const cards = page.locator(".book-card");
+    await expect(cards).toHaveCount(2);
+    await dismissSidebar(page);
+    const sizes = await cards.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().height),
+    );
+    expect(sizes[0]).toBeCloseTo(sizes[1], 0);
+    await page.screenshot({ path: `/tmp/aj-library-home-cards-${width}.png` });
+    const first = cards.filter({
+      has: page.getByRole("link", { name: book.title, exact: true }),
+    });
+    await expect(
+      first.getByRole("img", { name: "Saved offline", exact: true }),
+    ).toBeVisible();
+    await expect(first.getByText("Saved offline", { exact: true })).toHaveCount(
+      0,
+    );
+    await first
+      .getByRole("button", { name: "Bookmark book", exact: true })
+      .click();
+    await expect(
+      first.getByRole("button", { name: "Remove book bookmark", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await first
+      .getByRole("button", { name: "Remove book bookmark", exact: true })
+      .click();
+    await expect(
+      first.getByRole("button", { name: "Bookmark book", exact: true }),
+    ).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".shelf")).toBeVisible();
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await first
+      .getByRole("button", { name: "Delete book", exact: true })
+      .click();
+    await expect(first).toBeVisible();
+    await page.route(`**/api/library/books/${id}`, (route) =>
+      route.fulfill({ json: { ok: true } }),
+    );
+    page.once("dialog", (dialog) => dialog.accept());
+    await first
+      .getByRole("button", { name: "Delete book", exact: true })
+      .click();
+    await expect(cards).toHaveCount(1);
+    await expect(
+      page.getByRole("link", { name: "A First Book", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: `/tmp/aj-library-home-${width}.png` });
+  });
+}
+
+test("side clicks turn pages outside fullscreen and the sections header stays flush", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const chapters = structuredClone(source);
+  chapters.sections = Array.from({ length: 61 }, (_, index) => ({
+    ...source.sections[0],
+    id: `p${index + 1}`,
+    page: index + 1,
+    chapter: `Chapter ${index + 1}`,
+  }));
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({ json: chapters }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  const viewport = page.locator(".reader-viewport");
+  const bounds = (await viewport.boundingBox())!;
+  await viewport.click({ position: { x: bounds.width - 20, y: 40 } });
+  await expect(page).toHaveURL(/section=2/);
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+  await viewport.click({ position: { x: 20, y: 40 } });
+  await expect(page).toHaveURL(/section=1/);
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  const panel = page.locator(".reader-section-options");
+  for (const scrollTop of [0, 500, 10000]) {
+    await panel.evaluate((element, top) => {
+      element.scrollTop = top;
+    }, scrollTop);
+    const popup = (await panel.boundingBox())!;
+    const header = (await page
+      .locator(".reader-section-navigation")
+      .boundingBox())!;
+    expect(header.y - popup.y).toBeLessThanOrEqual(1);
+    expect(header.x - popup.x).toBeLessThanOrEqual(1);
+    await expect(page.locator(".reader-section-status")).toBeVisible();
+  }
+});

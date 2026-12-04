@@ -29,3 +29,5 @@
 | `components/theme-picker.tsx`        | Existing app-wide white, paper, dark and AMOLED theme choices                                        |
 | `app/api/library/[...path]/route.ts` | Upload validation and title-based R2 object filenames; stored-key compatibility for existing uploads |
 | `tests/integration.test.ts`          | Database-dependent upload naming and duplicate/finalization coverage                                 |
+
+`tests/delete-book.test.ts` covers deletion ownership/origin failures, active processing leases, storage failures and successful cleanup. `tests/offline.test.ts` verifies deletion removes only the intended book's cache and pending mutations and prevents stale-response resurrection.

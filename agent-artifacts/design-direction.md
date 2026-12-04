@@ -14,7 +14,7 @@ Native disclosure elements preserve keyboard activation and expanded state witho
 
 The book title now lives only in the breadcrumb; the author and metadata heading are removed from the book view. A three-dot menu immediately after Add a book owns edit, download, settings, sign-out, mark-finished and reset actions. Progress no longer occupies the reader surface.
 
-The reader uses the remaining viewport as a fixed page. The bottom pill stays visible in both modes. A center double tap enters or exits fullscreen. Left and right fullscreen taps turn pages. Wheel/trackpad gestures, touch swipes, arrow/Page keys and page buttons turn pages within a section and then cross section boundaries. A small footer distinguishes rendered pages from source sections. Repeated chapter headings are suppressed when the source already starts with the chapter title.
+The reader uses the remaining viewport as a fixed page. The bottom pill stays visible in both modes. A center double tap enters or exits fullscreen. Left and right side clicks/taps turn pages in both regular and fullscreen modes. Wheel/trackpad gestures, touch swipes, arrow/Page keys and page buttons turn pages within a section and then cross section boundaries. A small footer distinguishes rendered pages from source sections. Repeated chapter headings are suppressed when the source already starts with the chapter title.
 
 ## Consistent dropdowns and restrained annotation tools
 
@@ -28,6 +28,8 @@ Fullscreen hides the app header, notices and sidebar while preserving the bottom
 
 The pill and its popups share an opaque theme surface. Derive hover, selected and pressed backgrounds from the current ink and paper colors for White, Paper, Dark and AMOLED; avoid white highlights or green patches that clash with dark themes. Hover styling only applies to hover-capable devices. Preserve keyboard focus indicators and disabled controls. Opening menus animate subtly; press states respond without moving layout. Respect reduced-motion preferences.
 
-Sections use a scrollable numbered list of every source section, with wrapped titles, a current-section checkmark and a compact sticky previous/status/next row. There is no section-number input. Opening the list brings the current section into view. Typography choices expand in normal flow inside their scrollable popup; the pill itself never grows.
+Sections use a flush, sticky status/navigation header without a top padding gap and a scrollable numbered list of every source section, with wrapped titles, a current-section checkmark and a compact sticky previous/status/next row. There is no section-number input. Opening the list brings the current section into view. Typography choices expand in normal flow inside their scrollable popup; the pill itself never grows.
 
 Reading text wraps naturally across the available width without preserving extracted line breaks or inserting hyphens. Keep words intact, comfortable page margins and compact paragraph actions. Typography includes font, line spacing, paragraph spacing and letter spacing. Georgia remains the default; Literata, Libre Baskerville and OpenDyslexic are bundled alongside existing system choices. Fixed-layout PDFs retain their page typography, so text color, size and typography adjustments are disabled for PDFs.
+
+Home cards share equal heights across grid rows, reserve title/author/progress space and keep bookmark/unbookmark and delete icons outside the book link. Saved-offline availability is an accessible cloud-download icon. On phones, opening search hides all filter/sort dropdowns and fills the row; Escape or blurring an empty query restores the controls.

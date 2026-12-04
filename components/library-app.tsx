@@ -15,6 +15,8 @@ import {
   ArrowDownWideNarrow,
   Library,
   Bookmark,
+  Trash2,
+  CloudDownload,
   LogOut,
   LoaderCircle,
   WifiOff,
@@ -31,6 +33,8 @@ import {
   mergeBooks,
   clearPrivate,
   sync,
+  saveMutation,
+  deleteLocalBook,
   type CachedBook,
 } from "@/lib/offline";
 import { validateUpload } from "@/lib/model";
@@ -289,6 +293,43 @@ export function LibraryApp() {
     }, 60000);
     return () => clearInterval(timer);
   }, [session, online]);
+  async function bookmarkBook(book: CachedBook) {
+    const old = book.state.annotations.find(
+      (a) =>
+        a.kind === "bookmark" &&
+        a.target === "book" &&
+        a.version === "original" &&
+        !a.deleted,
+    );
+    const updated = await saveMutation(book.id, {
+      id: crypto.randomUUID(),
+      kind: "bookmark",
+      annotationId: old?.id || crypto.randomUUID(),
+      version: "original",
+      target: "book",
+      text: book.title,
+      baseRevision: old?.revision || 0,
+      deleted: !!old,
+    });
+    setBooks((current) =>
+      current.map((entry) => (entry.id === book.id ? updated : entry)),
+    );
+    if (online) {
+      await sync();
+      setBooks(await (await local()).getAll("books"));
+    }
+  }
+  async function deleteBook(book: CachedBook) {
+    if (
+      !window.confirm(
+        `Delete “${book.title}”? This permanently removes the book, notes and reading progress.`,
+      )
+    )
+      return;
+    await api(`books/${book.id}`, { method: "DELETE" });
+    await deleteLocalBook(book.id);
+    setBooks((current) => current.filter((entry) => entry.id !== book.id));
+  }
   async function upload(file?: File) {
     if (!file) return;
     setBusy(true);
@@ -783,6 +824,10 @@ export function LibraryApp() {
                 <BookTile
                   key={b.id}
                   book={b}
+                  online={online}
+                  onBookmark={() => bookmarkBook(b)}
+                  onDelete={() => deleteBook(b)}
+                  onError={setError}
                   status={bookStatus(b)}
                   href={`${bookPath(b.id)}${suffix}`}
                 />
@@ -870,12 +915,38 @@ function BookTile({
   book,
   status,
   href,
+  online,
+  onBookmark,
+  onDelete,
+  onError,
 }: {
+  online: boolean;
+  onBookmark: () => Promise<void>;
+  onDelete: () => Promise<void>;
+  onError: (message: string) => void;
   book: CachedBook;
   status: string;
   href: string;
 }) {
   const [cover, setCover] = useState("");
+  const [working, setWorking] = useState(false);
+  const bookmarked = book.state.annotations.some(
+    (a) =>
+      a.kind === "bookmark" &&
+      a.target === "book" &&
+      a.version === "original" &&
+      !a.deleted,
+  );
+  async function act(action: () => Promise<void>) {
+    setWorking(true);
+    try {
+      await action();
+    } catch (error) {
+      onError(String(error));
+    } finally {
+      setWorking(false);
+    }
+  }
   useEffect(() => {
     let url = "",
       alive = true;
@@ -890,6 +961,7 @@ function BookTile({
           const r = await fetch(signed);
           if (r.ok) {
             blob = await r.blob();
+            if (!alive) return;
             await cacheAsset(`${book.id}:cover`, blob);
           }
         } catch {}
@@ -908,38 +980,66 @@ function BookTile({
     (book.state.progress.original?.furthest || 0) * 100,
   );
   return (
-    <AppLink className="book-tile" href={href} aria-label={book.title}>
-      <div
-        className={`book-cover tone-${parseInt(book.hash.slice(0, 2), 16) % 5}`}
-      >
-        {cover ? (
-          <img
-            src={cover}
-            alt={`Cover of ${book.title}`}
-            onError={() => setCover("")}
-          />
-        ) : (
-          <>
-            <span>{book.author}</span>
-            <strong>{book.title}</strong>
-            <BookOpen size={28} />
-          </>
-        )}
-        <span className="format">{book.format.toUpperCase()}</span>
-      </div>
-      <h3>{book.title}</h3>
-      <p>{book.author}</p>
-      <div className="book-meta">
-        <span className={`status ${status}`}>
-          {book.status === "ready" ? status : book.status}
-        </span>
-        {book.cached && <small>Saved offline</small>}
-      </div>
-      {progress > 0 && (
-        <div className="progress-track">
+    <article className="book-card">
+      <AppLink className="book-tile" href={href} aria-label={book.title}>
+        <div
+          className={`book-cover tone-${parseInt(book.hash.slice(0, 2), 16) % 5}`}
+        >
+          {cover ? (
+            <img
+              src={cover}
+              alt={`Cover of ${book.title}`}
+              onError={() => setCover("")}
+            />
+          ) : (
+            <>
+              <span>{book.author}</span>
+              <strong>{book.title}</strong>
+              <BookOpen size={28} />
+            </>
+          )}
+          <span className="format">{book.format.toUpperCase()}</span>
+        </div>
+        <h3>{book.title}</h3>
+        <p>{book.author}</p>
+        <div className="book-meta">
+          <span className={`status ${status}`}>
+            {book.status === "ready" ? status : book.status}
+          </span>
+          {book.cached && (
+            <span className="book-indicators">
+              <span role="img" aria-label="Saved offline" title="Saved offline">
+                <CloudDownload size={16} />
+              </span>
+            </span>
+          )}
+        </div>
+        <div
+          className="progress-track"
+          style={{ visibility: progress > 0 ? "visible" : "hidden" }}
+        >
           <span style={{ width: `${progress}%` }} />
         </div>
-      )}
-    </AppLink>
+      </AppLink>
+      <div className="book-card-actions">
+        <button
+          aria-label={bookmarked ? "Remove book bookmark" : "Bookmark book"}
+          title={bookmarked ? "Remove bookmark" : "Bookmark book"}
+          aria-pressed={bookmarked}
+          disabled={working}
+          onClick={() => void act(onBookmark)}
+        >
+          <Bookmark size={17} fill={bookmarked ? "currentColor" : "none"} />
+        </button>
+        <button
+          aria-label="Delete book"
+          title={online ? "Delete book" : "Connect to delete book"}
+          disabled={!online || working}
+          onClick={() => void act(onDelete)}
+        >
+          <Trash2 size={17} />
+        </button>
+      </div>
+    </article>
   );
 }

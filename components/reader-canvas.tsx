@@ -196,8 +196,7 @@ export function ReaderCanvas({
             centerTap.current = now;
             return;
           }
-          if (!controls && !window.getSelection()?.toString())
-            turn(x < 1 / 3 ? -1 : 1);
+          if (!window.getSelection()?.toString()) turn(x < 1 / 3 ? -1 : 1);
         }}
       >
         {children}

@@ -71,6 +71,7 @@ export async function mergeBooks(remote: CachedBook[]) {
     (a, b) => a.order - b.order,
   );
   for (const book of remote) {
+    if (await tx.objectStore("meta").get(`deleted-book:${book.id}`)) continue;
     const old = await tx.objectStore("books").get(book.id);
     let state = book.state;
     for (const entry of pending)
@@ -220,4 +221,22 @@ export async function removeCache(id: string) {
     await db.put("books", book);
   }
   await db.delete("assets", `${id}:original`);
+}
+
+export async function deleteLocalBook(id: string) {
+  const database = await local();
+  const tx = database.transaction(
+    ["books", "assets", "queue", "meta"],
+    "readwrite",
+  );
+  await tx.objectStore("meta").put("true", `deleted-book:${id}`);
+  await tx.objectStore("books").delete(id);
+  for (const key of await tx.objectStore("assets").getAllKeys())
+    if (key.startsWith(`${id}:`)) await tx.objectStore("assets").delete(key);
+  for (const entry of await tx.objectStore("queue").getAll())
+    if (entry.bookId === id) await tx.objectStore("queue").delete(entry.id);
+  await tx.done;
+  if (typeof localStorage !== "undefined")
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(`reader-page:${id}:`)) localStorage.removeItem(key);
 }

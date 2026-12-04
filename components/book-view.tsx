@@ -1153,8 +1153,14 @@ export function BookView({
                     <p className="note-text">{a.text || a.target}</p>
                     <div className="actions">
                       {a.version === "original" ? (
-                        <button onClick={() => work(() => jump(a.target))}>
-                          Open passage
+                        <button
+                          onClick={() =>
+                            a.target === "book"
+                              ? setTab("read")
+                              : work(() => jump(a.target))
+                          }
+                        >
+                          {a.target === "book" ? "Open book" : "Open passage"}
                         </button>
                       ) : (
                         <small>
