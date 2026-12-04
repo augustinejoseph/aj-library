@@ -30,6 +30,7 @@ export function ReaderCanvas({
   const [count, setCount] = useState(1);
   const wheel = useRef(0);
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const swipe = useRef(0);
   const restored = useRef(false);
 
   useLayoutEffect(() => {
@@ -122,14 +123,24 @@ export function ReaderCanvas({
         );
       }}
       onTouchStart={(e) => {
+        if (e.touches.length !== 1) {
+          touch.current = null;
+          return;
+        }
         touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }}
+      onTouchCancel={() => {
+        touch.current = null;
       }}
       onTouchEnd={(e) => {
         if (!touch.current) return;
         const dx = touch.current.x - e.changedTouches[0].clientX;
         const dy = touch.current.y - e.changedTouches[0].clientY;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) > 45)
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > 45) {
+          e.preventDefault();
+          swipe.current = Date.now();
           turn((Math.abs(dx) > Math.abs(dy) ? dx : dy) > 0 ? 1 : -1);
+        }
         touch.current = null;
       }}
     >
@@ -137,11 +148,18 @@ export function ReaderCanvas({
         ref={viewport}
         className="reader-viewport"
         onClick={(e) => {
+          if (Date.now() - swipe.current < 500) return;
           if (
             (e.target as HTMLElement).closest("button, a, input, summary") ||
             window.getSelection()?.toString()
           )
             return;
+          if (!controls) {
+            const bounds = e.currentTarget.getBoundingClientRect();
+            const x = (e.clientX - bounds.left) / bounds.width;
+            if (x < 1 / 3) return turn(-1);
+            if (x > 2 / 3) return turn(1);
+          }
           onToggle();
         }}
       >

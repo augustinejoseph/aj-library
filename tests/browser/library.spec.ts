@@ -352,7 +352,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await expect(
     page.getByRole("link", { name: "Back to library", exact: true }),
   ).toBeHidden();
-  await page.getByRole("button", { name: "Show reader controls" }).click();
+  await page.locator(".reader-viewport").click();
   await expect(page.locator(".book-detail")).not.toHaveClass(
     /reader-immersive/,
   );
@@ -708,6 +708,71 @@ test("library controls share a row and sorting changes book order", async ({
   );
 });
 
+test("fullscreen side taps and swipes cross section boundaries", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  const chapters = structuredClone(source);
+  chapters.sections.push({
+    ...source.sections[0],
+    id: "p2",
+    page: 2,
+    chapter: "Next chapter",
+    paragraphs: [{ id: "p2-b0", text: "The next chapter begins here." }],
+  });
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({ json: chapters }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  await page.getByRole("button", { name: "Hide reader controls" }).click();
+  const viewport = page.locator(".reader-viewport");
+  const bounds = (await viewport.boundingBox())!;
+  await viewport.click({ position: { x: bounds.width - 20, y: 40 } });
+  await expect(page).toHaveURL(/section=2/);
+  await expect(page.locator(".reflow")).toContainText(
+    "The next chapter begins here.",
+  );
+  await viewport.click({ position: { x: 20, y: 40 } });
+  await expect(page).toHaveURL(/section=1/);
+  for (const direction of [1, -1]) {
+    await viewport.evaluate((element, direction) => {
+      const start = new Touch({
+        identifier: 1,
+        target: element,
+        clientX: direction > 0 ? 280 : 80,
+        clientY: 300,
+      });
+      const end = new Touch({
+        identifier: 1,
+        target: element,
+        clientX: direction > 0 ? 80 : 280,
+        clientY: 300,
+      });
+      element.dispatchEvent(
+        new TouchEvent("touchstart", { bubbles: true, touches: [start] }),
+      );
+      const event = new TouchEvent("touchend", {
+        bubbles: true,
+        cancelable: true,
+        changedTouches: [end],
+      });
+      element.dispatchEvent(event);
+      if (!event.defaultPrevented)
+        throw new Error("Swipe must suppress the compatibility click");
+    }, direction);
+    await expect(page).toHaveURL(
+      new RegExp(`section=${direction > 0 ? 2 : 1}`),
+    );
+    await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  }
+  await viewport.click();
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+});
+
 test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   page,
 }) => {
@@ -756,7 +821,7 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".reader-canvas")).toHaveCSS("width", "1000px");
   await page.setViewportSize({ width: 834, height: 1194 });
-  await page.locator(".reader-viewport").click({ position: { x: 20, y: 20 } });
+  await page.locator(".reader-viewport").click();
   await expect(page.locator(".canvas-navigation")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => !!document.fullscreenElement))

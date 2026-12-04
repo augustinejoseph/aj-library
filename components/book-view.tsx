@@ -710,10 +710,11 @@ export function BookView({
                     previous={page > 0}
                     next={!!source && page < source.sections.length - 1}
                     onSection={(direction) => {
-                      if (!busy)
-                        void work(() =>
-                          navigate(page + direction, undefined, direction < 0),
-                        );
+                      void navigate(
+                        page + direction,
+                        undefined,
+                        direction < 0,
+                      ).catch((error) => onError(String(error)));
                     }}
                     controls={controls}
                     onToggle={toggleControls}
