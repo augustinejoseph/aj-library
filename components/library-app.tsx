@@ -7,12 +7,10 @@ import {
   Plus,
   Search,
   Library,
-  Layers,
   Bookmark,
   LogOut,
   WifiOff,
   RefreshCw,
-  Upload,
   Settings,
 } from "lucide-react";
 import {
@@ -282,20 +280,10 @@ export function LibraryApp() {
         <div className="wordmark">
           <BookOpen /> AJ Library
         </div>
-        <h1>
-          Make room
-          <br />
-          for more ideas.
-        </h1>
-        <p>
-          Your books, a quieter reading space, and layered cards
-          <br />
-          that always lead back to the source.
-        </p>
+        <h1>Your library</h1>
         <button className="primary" onClick={login}>
           Continue with Google
         </button>
-        <small>Private access for the library owner.</small>
         {error && (
           <p role="alert" className="error">
             {error}
@@ -310,9 +298,7 @@ export function LibraryApp() {
           <span className="brand-icon">
             <BookOpen size={21} />
           </span>
-          <span>
-            AJ Library<small>READ. UNDERSTAND. KEEP.</small>
-          </span>
+          <span>AJ Library</span>
         </button>
         <button
           className="primary add-book"
@@ -322,7 +308,6 @@ export function LibraryApp() {
           <Plus size={18} />
           {busy ? "Adding book…" : "Add a book"}
         </button>
-        <p className="nav-label">YOUR SPACE</p>
         <nav>
           <button
             className={!selected && filter === "all" ? "active" : ""}
@@ -356,28 +341,26 @@ export function LibraryApp() {
             Bookmarked
           </button>
         </nav>
-        <p className="nav-label">CATEGORIES</p>
-        <nav>
-          {categories.length ? (
-            categories.map((c) => (
-              <button
-                key={c}
-                className={category === c ? "active" : ""}
-                onClick={() => {
-                  setSelected(null);
-                  setCategory(category === c ? "" : c);
-                }}
-              >
-                <span className="category-dot" />
-                {c}
-              </button>
-            ))
-          ) : (
-            <p className="muted sidebar-hint">
-              Categories will appear as you organize your books.
-            </p>
-          )}
-        </nav>
+        {categories.length > 0 && (
+          <>
+            <p className="nav-label">CATEGORIES</p>
+            <nav>
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  className={category === c ? "active" : ""}
+                  onClick={() => {
+                    setSelected(null);
+                    setCategory(category === c ? "" : c);
+                  }}
+                >
+                  <span className="category-dot" />
+                  {c}
+                </button>
+              ))}
+            </nav>
+          </>
+        )}
         <div className="sidebar-bottom">
           <button
             onClick={async () => {
@@ -415,9 +398,7 @@ export function LibraryApp() {
       </aside>
       <main className="main">
         <header className="topbar">
-          <span>
-            {chosen ? "Your library / Book" : "A little reading, every day."}
-          </span>
+          <span>{chosen ? "Your library / Book" : ""}</span>
           <div>
             {!online && (
               <span className="badge">
@@ -460,7 +441,6 @@ export function LibraryApp() {
                 iconOnly
               />
             </div>
-            <span className="private-label">PRIVATE LIBRARY</span>
           </div>
         </header>
         {error && (
@@ -490,22 +470,12 @@ export function LibraryApp() {
           <section className="shelf">
             <div className="page-heading">
               <div>
-                <p className="eyebrow">YOUR NEXT GOOD IDEA IS IN HERE</p>
                 <h1>
                   {category ||
                     (filter === "reading" && "Currently reading") ||
                     (filter === "saved" && "Bookmarked books") ||
                     "Your library"}
                 </h1>
-                <p className="muted">
-                  Read the book. Explore the ideas. Keep what matters.
-                </p>
-              </div>
-              <div className="stat">
-                <strong>
-                  {books.filter((b) => bookStatus(b) === "finished").length}
-                </strong>
-                <span>books finished</span>
               </div>
             </div>
             <div className="library-tools">
@@ -568,23 +538,10 @@ export function LibraryApp() {
                 <span>
                   <Plus size={28} />
                 </span>
-                <strong>Add your next book</strong>
+                <strong>Add a book</strong>
                 <small>PDF, EPUB, or MOBI · up to 100 MiB</small>
               </button>
             </div>
-            {!books.length && (
-              <div className="empty-explainer">
-                <Layers size={25} />
-                <div>
-                  <h3>A whole book, more ways to read.</h3>
-                  <p>
-                    Add a book to read at your own pace, or generate
-                    chapter-by-chapter cards with the arguments, examples, and
-                    caveats behind each idea.
-                  </p>
-                </div>
-              </div>
-            )}
           </section>
         )}
       </main>
