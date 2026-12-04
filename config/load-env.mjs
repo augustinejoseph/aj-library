@@ -1,13 +1,16 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "dotenv";
 import { expandAppConfig } from "./expand-env.mjs";
 
-// Match AJ Health: hosted APP_CONFIG or local .env.local; explicit variables win.
+// Hosted APP_CONFIG or local dotenv JSON; explicit variables win.
 /** @param {string} [path] @param {Record<string, string | undefined>} [target] */
 export function loadJsonConfig(
   path = process.env.LIBRARY_CONFIG_FILE ||
-    resolve(process.cwd(), ".env.local"),
+    resolve(
+      process.cwd(),
+      existsSync(resolve(process.cwd(), ".env.local")) ? ".env.local" : ".env",
+    ),
   target = process.env,
 ) {
   let raw = target.APP_CONFIG;

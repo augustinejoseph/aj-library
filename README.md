@@ -8,13 +8,13 @@ Use Node 24+ and Python 3.12+. This is an independent repository and database; d
 
 ```sh
 npm ci
-cp .env.example .env.local
+cp .env.example .env
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 npm run db:migrate
 ```
 
-Use the same configuration format as AJ Health: one multiline `APP_CONFIG` JSON object in `.env.local`. Fill in `DATABASE_URL`, `AUTH_SECRET` (at least 32 random characters), `AUTH_OWNER_EMAIL`, Google OAuth credentials, the OpenRouter key, and Library’s R2 settings. `AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the product origin (`http://localhost:3004` locally). `AI_ENABLED=false` disables new AI generation. Explicit environment variables override values inside `APP_CONFIG`. Do not expose the entire JSON as a `NEXT_PUBLIC_*` variable.
+Use the same configuration format as AJ Health: one multiline `APP_CONFIG` JSON object in `.env` (or `.env.local`, which takes precedence when present). Fill in `DATABASE_URL`, `AUTH_SECRET` (at least 32 random characters), `ALLOWED_EMAIL`, Google OAuth credentials, the OpenRouter key, and Library’s R2 settings. `AUTH_URL` and `NEXT_PUBLIC_APP_URL` are the product origin (`http://localhost:3004` locally). `AI_ENABLED=false` disables new AI generation. Explicit environment variables override values inside `APP_CONFIG`. Do not expose the entire JSON as a `NEXT_PUBLIC_*` variable.
 
 Run one app command:
 
@@ -22,7 +22,7 @@ Run one app command:
 npm run dev
 ```
 
-Open http://localhost:3004. Add `http://localhost:3004/api/auth/callback/google` to Google’s OAuth redirect URIs. Only a verified email matching `AUTH_OWNER_EMAIL` can sign in. Next.js handles the UI and API on this origin. In development, `/api/extract` starts the local Python parser on demand through an internal route; no second listener, port, or background process is required. The deployed `/api/extract` is a Python function in the **same Vercel project and product origin**. Extraction requests are signed with a domain-separated HMAC using `AUTH_SECRET`; there is no extractor URL or separate extractor secret.
+Open http://localhost:3004. Add `http://localhost:3004/api/auth/callback/google` to Google’s OAuth redirect URIs. Only a verified email matching `ALLOWED_EMAIL` can sign in. Next.js handles the UI and API on this origin. In development, `/api/extract` starts the local Python parser on demand through an internal route; no second listener, port, or background process is required. The deployed `/api/extract` is a Python function in the **same Vercel project and product origin**. Extraction requests are signed with a domain-separated HMAC using `AUTH_SECRET`; there is no extractor URL or separate extractor secret.
 
 Run `npm run r2:cors` and apply its output to the **private** R2 bucket. This prints configuration; it does not change your Cloudflare account. Direct browser upload/download requires CORS for your exact app origin. Do not enable public bucket access. Signed file URLs expire after 15 minutes. Books upload directly to R2, avoiding Vercel's request-body limit.
 

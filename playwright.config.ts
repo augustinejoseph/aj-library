@@ -18,7 +18,7 @@ export default defineConfig({
     env: {
       LIBRARY_CONFIG_FILE: ".env.example",
       AUTH_SECRET: "browser-test-secret-is-at-least-32-characters",
-      AUTH_OWNER_EMAIL: "reader@example.com",
+      ALLOWED_EMAIL: "reader@example.com",
       AUTH_TRUST_HOST: "true",
     },
   },

@@ -1,9 +1,9 @@
 export function allowed(email: string | null | undefined) {
   return (
     !!email &&
-    !!process.env.AUTH_OWNER_EMAIL &&
+    !!process.env.ALLOWED_EMAIL &&
     email.trim().toLowerCase() ===
-      process.env.AUTH_OWNER_EMAIL.trim().toLowerCase()
+      process.env.ALLOWED_EMAIL.trim().toLowerCase()
   );
 }
 export function sameOrigin(req: Request) {

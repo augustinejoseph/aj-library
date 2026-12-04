@@ -26,7 +26,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (
         !email ||
         profile?.email_verified !== true ||
-        email !== process.env.AUTH_OWNER_EMAIL?.trim().toLowerCase()
+        email !== process.env.ALLOWED_EMAIL?.trim().toLowerCase()
       )
         return false;
       await db()

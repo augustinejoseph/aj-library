@@ -113,7 +113,7 @@ async function newRun() {
 }
 describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
   beforeAll(async () => {
-    process.env.AUTH_OWNER_EMAIL = owner;
+    process.env.ALLOWED_EMAIL = owner;
     process.env.OPENROUTER_API_KEY = "test";
     process.env.AUTH_SECRET = "test-secret-is-at-least-32-characters";
     mocks.auth.mockResolvedValue({ user: { email: owner } });

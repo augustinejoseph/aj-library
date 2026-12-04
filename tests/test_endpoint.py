@@ -51,7 +51,7 @@ class EndpointTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_matches_health_config_wrappers_and_explicit_overrides(self):
         data = json.dumps(
-            {"AUTH_SECRET": "json-secret", "AUTH_OWNER_EMAIL": "owner@example.com"}
+            {"AUTH_SECRET": "json-secret", "ALLOWED_EMAIL": "owner@example.com"}
         )
         for raw in [
             data,
@@ -64,7 +64,7 @@ class ConfigTests(unittest.TestCase):
             ):
                 result = config()
                 self.assertEqual(result["AUTH_SECRET"], "explicit")
-                self.assertEqual(result["AUTH_OWNER_EMAIL"], "owner@example.com")
+                self.assertEqual(result["ALLOWED_EMAIL"], "owner@example.com")
 
     def test_malformed_config_does_not_disclose_values(self):
         with patch.dict(
