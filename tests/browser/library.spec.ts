@@ -74,9 +74,9 @@ async function mockLibrary(
     else if (p.endsWith("/process")) {
       book.processing = false;
       data = { busy: false };
-    } else if (p.endsWith("/source")) data = { url: `${origin}/test-source` };
+    } else if (p.endsWith("/source")) data = source;
     else if (p.endsWith("/file")) data = { url: `${origin}/test-original` };
-    else if (p.endsWith("/cards")) data = { url: `${origin}/test-cards` };
+    else if (p.endsWith("/cards")) data = cards;
     else if (p.endsWith("/settings")) data = { model: "test-model" };
     else if (p.endsWith("/sync")) data = book.state;
     await r.fulfill({ json: data });

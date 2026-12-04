@@ -1,7 +1,15 @@
 import { createHmac } from "node:crypto";
 import { and, eq, asc, sql, inArray, ne } from "drizzle-orm";
 import { db } from "./db";
-import { books, runs, results, sourceSections } from "./schema";
+import {
+  books,
+  runs,
+  results,
+  sourceSections,
+  sourceParagraphs,
+  extractionBatches,
+  resultCards,
+} from "./schema";
 import { storage } from "./storage";
 import {
   consolidate,
@@ -19,8 +27,44 @@ export async function runRecord(id: string) {
   if (!run) throw new Error("Run unavailable");
   return run;
 }
-export const sourceKey = (bookId: string) => `books/${bookId}/source.json`;
-export const sourceFor = (id: string) => storage.json<Source>(sourceKey(id));
+export async function sourceFor(id: string): Promise<Source> {
+  const book = await bookRecord(id);
+  if (!book.sourceVersion) throw new Error("Book content is not ready");
+  const sections = await db()
+    .select()
+    .from(sourceSections)
+    .where(eq(sourceSections.bookId, id))
+    .orderBy(asc(sourceSections.rangeStart), asc(sourceSections.ordinal));
+  const paragraphs = await db()
+    .select()
+    .from(sourceParagraphs)
+    .where(eq(sourceParagraphs.bookId, id))
+    .orderBy(asc(sourceParagraphs.ordinal));
+  const bySection = new Map<string, Section["paragraphs"]>();
+  for (const p of paragraphs) {
+    const group = bySection.get(p.sectionId) || [];
+    group.push({
+      id: p.id,
+      text: p.text,
+      ...(p.bbox ? { bbox: p.bbox } : {}),
+      ...(p.image ? { image: p.image } : {}),
+    });
+    bySection.set(p.sectionId, group);
+  }
+  return {
+    version: book.sourceVersion,
+    warnings: book.sourceWarnings,
+    sections: sections.map((s) => ({
+      id: s.id,
+      chapter: s.chapter,
+      page: s.page,
+      width: s.width,
+      height: s.height,
+      warnings: s.warnings,
+      paragraphs: bySection.get(s.id) || [],
+    })),
+  };
+}
 export async function extractCall(
   payload: Record<string, unknown>,
   timeout = 180000,
@@ -90,33 +134,39 @@ export async function extractRange(
   end: number,
   timeout?: number,
 ) {
-  const book = await bookRecord(id),
-    key = `books/${id}/ranges/${start}.json`;
-  try {
-    await storage.head(key);
+  const book = await bookRecord(id);
+  const [batch] = await db()
+    .select()
+    .from(extractionBatches)
+    .where(
+      and(eq(extractionBatches.bookId, id), eq(extractionBatches.start, start)),
+    );
+  if (batch && batch.end >= end) {
     await db()
       .update(books)
       .set({ extractedPages: sql`greatest(${books.extractedPages},${end})` })
       .where(eq(books.id, id));
     return;
-  } catch (error) {
-    if (
-      (error as { $metadata?: { httpStatusCode: number } }).$metadata
-        ?.httpStatusCode !== 404
-    )
-      throw error;
   }
   await extractCall(
     {
       action: "range",
+      bookId: id,
       download: await storage.read(book.key),
       format: book.format,
       start,
       end,
-      upload: await storage.upload(key, "application/json"),
     },
     timeout,
   );
+  const [saved] = await db()
+    .select()
+    .from(extractionBatches)
+    .where(
+      and(eq(extractionBatches.bookId, id), eq(extractionBatches.start, start)),
+    );
+  if (!saved || saved.end < end)
+    throw new Error("Extraction batch was not saved");
   await db()
     .update(books)
     .set({ extractedPages: sql`greatest(${books.extractedPages},${end})` })
@@ -125,47 +175,33 @@ export async function extractRange(
 export async function finishExtraction(id: string, timeout?: number) {
   const book = await bookRecord(id);
   if (book.status === "cancelled") return;
-  const sections: Section[] = [];
-  let bytes = 0;
-  for (let n = 0; n < book.pageCount; n += 20) {
-    const chunk = await storage.get(`books/${id}/ranges/${n}.json`);
-    bytes += chunk.byteLength;
-    if (bytes > 104857600)
-      throw new Error(
-        "Extracted book exceeds 100 MiB; reduce image sizes before importing",
-      );
-    sections.push(...JSON.parse(Buffer.from(chunk).toString()));
-  }
-  if (!sections.some((s) => s.paragraphs.some((p) => p.text.trim())))
+  const batches = await db()
+    .select()
+    .from(extractionBatches)
+    .where(eq(extractionBatches.bookId, id));
+  for (let start = 0; start < book.pageCount; start += 20)
+    if (
+      !batches.some(
+        (b) =>
+          b.start === start && b.end >= Math.min(start + 20, book.pageCount),
+      )
+    )
+      throw new Error("Extraction has missing batches; retry processing");
+  const [text] = await db()
+    .select({ id: sourceParagraphs.id })
+    .from(sourceParagraphs)
+    .where(
+      and(
+        eq(sourceParagraphs.bookId, id),
+        sql`length(trim(${sourceParagraphs.text})) > 0`,
+      ),
+    )
+    .limit(1);
+  if (!text)
     throw new Error(
       "No usable text found. Scanned books require OCR, which is not enabled.",
     );
   const version = `${book.hash}:extract-v1`;
-  const source: Source = {
-    version,
-    sections,
-    warnings: [
-      "Text extraction can lose layout, formulas, or table relationships. Inspect linked originals when needed.",
-    ],
-  };
-  await storage.put(sourceKey(id), JSON.stringify(source));
-  for (let n = 0; n < sections.length; n += 100)
-    await db()
-      .insert(sourceSections)
-      .values(
-        sections.slice(n, n + 100).map((section) => ({
-          bookId: id,
-          id: section.id,
-          chapter: section.chapter,
-          page: section.page,
-          locations: section.paragraphs.map((p) => ({
-            id: p.id,
-            bbox: p.bbox,
-          })),
-          warnings: section.warnings,
-        })),
-      )
-      .onConflictDoNothing();
 
   if (book.format === "mobi") {
     if ((await bookRecord(id)).status === "cancelled") return;
@@ -190,20 +226,51 @@ export async function finishExtraction(id: string, timeout?: number) {
   }
   await db()
     .update(books)
-    .set({ status: "ready", sourceVersion: version, error: null })
+    .set({
+      status: "ready",
+      sourceVersion: version,
+      sourceWarnings: [
+        "Text extraction can lose layout, formulas, or table relationships. Inspect linked originals when needed.",
+      ],
+      error: null,
+    })
     .where(and(eq(books.id, id), ne(books.status, "cancelled")));
 }
 export async function completedResults(id: string) {
-  return db()
+  const groups = await db()
     .select()
     .from(results)
     .where(eq(results.runId, id))
     .orderBy(asc(results.part));
+  const cards = await db()
+    .select()
+    .from(resultCards)
+    .where(eq(resultCards.runId, id))
+    .orderBy(asc(resultCards.ordinal));
+  const byPart = new Map<number, SectionCards["cards"]>();
+  for (const { runId: _runId, part, ordinal: _ordinal, ...card } of cards) {
+    const group = byPart.get(part) || [];
+    group.push(card);
+    byPart.set(part, group);
+  }
+  return groups.map((g) => ({
+    runId: g.runId,
+    part: g.part,
+    data: {
+      sectionId: g.sectionId,
+      ...(g.coveredSections ? { coveredSections: g.coveredSections } : {}),
+      categories: g.categories,
+      gaps: g.gaps,
+      cards: byPart.get(g.part) || [],
+    } satisfies SectionCards,
+  }));
 }
 export async function versionData(id: string) {
   const run = await runRecord(id);
-  return storage.json<SectionCards[]>(
-    `books/${run.bookId}/versions/${id}.json`,
+  if (run.status !== "done") throw new Error("Card version is not complete");
+  return consolidate(
+    (await completedResults(id)).map((r) => r.data),
+    await sourceFor(run.bookId),
   );
 }
 export async function publishRun(id: string) {
@@ -212,15 +279,6 @@ export async function publishRun(id: string) {
   const data = await completedResults(id);
   if (data.length !== run.total)
     throw new Error("Run has uncovered sections; retry processing");
-  await storage.put(
-    `books/${run.bookId}/versions/${id}.json`,
-    JSON.stringify(
-      consolidate(
-        data.map((r) => r.data),
-        await sourceFor(run.bookId),
-      ),
-    ),
-  );
   const suggestions = [
     ...new Set(data.flatMap((r) => r.data.categories)),
   ].slice(0, 30);

@@ -6,8 +6,13 @@ import {
   timestamp,
   uuid,
   uniqueIndex,
+  primaryKey,
+  doublePrecision,
+  index,
+  foreignKey,
 } from "drizzle-orm/pg-core";
-import type { ReadingState, SectionCards } from "./model";
+import { sql } from "drizzle-orm";
+import type { ReadingState } from "./model";
 export const users = pgTable("users", {
   id: text().primaryKey(),
   email: text().notNull().unique(),
@@ -34,6 +39,7 @@ export const books = pgTable(
     suggestions: jsonb().$type<string[]>().notNull().default([]),
     activeVersion: uuid(),
     sourceVersion: text(),
+    sourceWarnings: text().array().notNull().default([]),
     state: jsonb()
       .$type<ReadingState>()
       .notNull()
@@ -69,7 +75,10 @@ export const results = pgTable(
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
     part: integer().notNull(),
-    data: jsonb().$type<SectionCards>().notNull(),
+    sectionId: text().notNull(),
+    coveredSections: text().array(),
+    categories: text().array().notNull(),
+    gaps: text().array().notNull(),
   },
   (t) => [uniqueIndex("run_part").on(t.runId, t.part)],
 );
@@ -111,8 +120,79 @@ export const sourceSections = pgTable(
     id: text().notNull(),
     chapter: text().notNull(),
     page: integer().notNull(),
-    locations: jsonb().$type<{ id: string; bbox?: number[] }[]>().notNull(),
-    warnings: jsonb().$type<string[]>().notNull(),
+    ordinal: integer().notNull(),
+    rangeStart: integer().notNull(),
+    width: doublePrecision().notNull(),
+    height: doublePrecision().notNull(),
+    warnings: text().array().notNull(),
   },
   (t) => [uniqueIndex("book_source_section").on(t.bookId, t.id)],
+);
+
+export const sourceParagraphs = pgTable(
+  "source_paragraphs",
+  {
+    bookId: uuid()
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    sectionId: text().notNull(),
+    ordinal: integer().notNull(),
+    id: text().notNull(),
+    text: text().notNull(),
+    bbox: doublePrecision().array(),
+    image: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.bookId, t.sectionId, t.ordinal] }),
+    foreignKey({
+      columns: [t.bookId, t.sectionId],
+      foreignColumns: [sourceSections.bookId, sourceSections.id],
+    }).onDelete("cascade"),
+    index("source_paragraph_search").using(
+      "gin",
+      sql`to_tsvector('simple', ${t.text})`,
+    ),
+  ],
+);
+
+export const extractionBatches = pgTable(
+  "extraction_batches",
+  {
+    bookId: uuid()
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    start: integer().notNull(),
+    end: integer().notNull(),
+    bytes: integer().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.bookId, t.start] })],
+);
+
+export const resultCards = pgTable(
+  "result_cards",
+  {
+    runId: uuid()
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    part: integer().notNull(),
+    ordinal: integer().notNull(),
+    id: text().notNull(),
+    title: text().notNull(),
+    idea: text().notNull(),
+    arguments: text().array().notNull(),
+    examples: text().array().notNull(),
+    caveats: text().array().notNull(),
+    sources: text().array().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.part, t.ordinal] }),
+    foreignKey({
+      columns: [t.runId, t.part],
+      foreignColumns: [results.runId, results.part],
+    }).onDelete("cascade"),
+    index("result_card_search").using(
+      "gin",
+      sql`to_tsvector('simple', ${t.title} || ' ' || ${t.idea})`,
+    ),
+  ],
 );

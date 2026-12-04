@@ -45,22 +45,4 @@ export const storage = {
     client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key })),
   remove: (key: string) =>
     client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })),
-  async get(key: string) {
-    const r = await client().send(
-      new GetObjectCommand({ Bucket: bucket(), Key: key }),
-    );
-    return r.Body!.transformToByteArray();
-  },
-  async json<T>(key: string): Promise<T> {
-    return JSON.parse(Buffer.from(await this.get(key)).toString());
-  },
-  put: (key: string, body: string | Uint8Array, mime = "application/json") =>
-    client().send(
-      new PutObjectCommand({
-        Bucket: bucket(),
-        Key: key,
-        Body: body,
-        ContentType: mime,
-      }),
-    ),
 };

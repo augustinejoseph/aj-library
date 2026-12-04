@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import postgres from "postgres";
 import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -16,6 +17,18 @@ const pdf = execFileSync(python, [
   "-c",
   'import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((72,72),"A useful idea with arguments and caveats."); d.set_metadata({"title":"Local import check","author":"Test author"}); sys.stdout.buffer.write(d.tobytes())',
 ]);
+const databaseUrl = process.env.AJ_LIBRARY_TEST_DB;
+assert.ok(
+  databaseUrl &&
+    new URL(databaseUrl).hostname === "127.0.0.1" &&
+    new URL(databaseUrl).port === "55438",
+  "Set AJ_LIBRARY_TEST_DB to an isolated migrated database at 127.0.0.1:55438",
+);
+const sql = postgres(databaseUrl, { max: 1, prepare: false });
+const bookId = crypto.randomUUID();
+const owner = `local-extraction-${bookId}`;
+await sql`insert into users (id,email) values (${owner},${owner})`;
+await sql`insert into books (id,owner,hash,title,format,size,key) values (${bookId},${owner},${createHash("sha256").update(pdf).digest("hex")},'Local import','pdf',${pdf.length},'test')`;
 const uploaded = new Map();
 const storage = createServer(async (req, res) => {
   if (req.method === "GET") {
@@ -44,6 +57,7 @@ const app = spawn(
     env: {
       ...process.env,
       AUTH_SECRET: secret,
+      DATABASE_URL: databaseUrl,
       AUTH_URL: origin,
       NEXT_PUBLIC_APP_URL: origin,
       LIBRARY_CONFIG_FILE: ".env.example",
@@ -111,11 +125,13 @@ try {
     format: "pdf",
     start: 0,
     end: 1,
-    upload: `${objectOrigin}/source`,
+    bookId,
   });
   assert.equal(result.count, 1);
-  const sections = JSON.parse(uploaded.get("/source"));
-  assert.ok(sections[0].paragraphs.some((p) => p.text.includes("useful idea")));
+  const paragraphs =
+    await sql`select text from source_paragraphs where "bookId"=${bookId}`;
+  assert.ok(paragraphs.some((p) => p.text.includes("useful idea")));
+  assert.equal(uploaded.has("/source"), false);
   console.log(
     "Same-origin PDF inspection/extraction and unsigned-request rejection passed.",
   );
@@ -127,4 +143,7 @@ try {
   }
   await new Promise((resolve) => storage.close(resolve));
   rmSync("tsconfig.extraction-check.json", { force: true });
+  await sql`delete from books where id=${bookId}`;
+  await sql`delete from users where id=${owner}`;
+  await sql.end();
 }

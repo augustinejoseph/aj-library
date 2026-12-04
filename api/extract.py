@@ -7,6 +7,7 @@ import re
 import time
 import urllib.request
 from extractor.core import inspect, open_book, extract, make_epub
+from extractor.database import save_range
 
 
 # Node tooling and the deployed Python function use the same APP_CONFIG contract.
@@ -60,12 +61,9 @@ def execute(payload):
             start = int(payload["start"])
             end = min(int(payload["end"]), start + 20)
             sections = extract(doc, start, end)
-            encoded = json.dumps(sections).encode()
-            if len(encoded) > 40 * 1024 * 1024:
-                raise ValueError(
-                    "Extracted section exceeds 40 MiB; reduce source image sizes"
-                )
-            transfer(payload["upload"], encoded, "application/json")
+            save_range(
+                config()["DATABASE_URL"], payload["bookId"], start, end, sections
+            )
             return {"count": len(sections)}
         if payload["action"] == "convert":
             if doc.page_count > 1000:

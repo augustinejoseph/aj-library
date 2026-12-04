@@ -36,6 +36,24 @@ Run `npm run r2:cors` and apply its output to the **private** R2 bucket. This pr
 
 No Vercel project, Neon database, R2 bucket, production OAuth credentials, or remote Git repository is provisioned by this checkout. Deployment remains unverified until configured and tested.
 
+## Storage and migration
+
+Neon/Postgres is the source of truth for extracted content, AI results and versions, usage, notes, bookmarks, and progress. `source_sections`, `source_paragraphs`, `extraction_batches`, `results`, and `result_cards` use typed columns and PostgreSQL arrays rather than JSON documents. Paragraph text and card titles/ideas have GIN full-text indexes using the language-neutral `simple` configuration. Embedded extracted images live in the paragraph's `image` text column. Small existing metadata, pricing/estimates, and reading-state documents remain JSONB.
+
+R2 holds only original book files, converted EPUB books, and cover images. Authenticated source/cards APIs stream database content directly; offline IndexedDB caching still works.
+
+For an existing installation, stop processing and take a database backup, then:
+
+```sh
+npm run db:migrate
+.venv/bin/pip install -r requirements.txt
+npm run db:migrate-content
+# After successful verification, remove the migrated JSON artifacts from R2:
+npm run db:migrate-content -- --delete-migrated
+```
+
+Use Node 24+ for the content migration. It reads legacy R2 sources/ranges, saves normalized database rows transactionally, checks paragraphs and completed card versions against stored content, and can be rerun. Cleanup removes only verified legacy JSON keys; book and cover files are retained. Resolve any verification failure before resuming the app. Deploy the updated Node and Python code together after migration. No migration or cleanup runs automatically during application startup.
+
 ## Install as a PWA
 
 AJ Library includes a standalone manifest, regular and maskable app icons, an Apple touch icon, and a production service worker. Use **Install app** to open your browser’s install prompt or platform instructions. On iPhone/iPad, open Safari’s Share menu and choose **Add to Home Screen**; on Mac Safari, use **File → Add to Dock**. The install button disappears in standalone mode and after installation.
@@ -61,10 +79,10 @@ Prettier formats web code and documentation; Black formats Python. Generated out
 - PDF is rendered locally with PDF.js; cards highlight extracted paragraph bounds on the original page. EPUB and MOBI use a safe, normalized flowing reader with original extracted images. Publisher HTML/scripts are never injected. Original formatting, equations, and table relationships may need inspection in the original file; PDFs preserve the original layout.
 - Supported: unencrypted selectable-text PDF, EPUB, and legacy MOBI. Maximum original size defaults to 100 MiB (`MAX_UPLOAD_BYTES`). Extraction is limited to 5,000 laid-out pages, with MOBI conversion limited to 1,000; expanded EPUB archives to 512 MiB, with a 100 MiB combined extracted-artifact limit. Large illustrations and complex/unsupported Kindle variants can fail with a visible error. No OCR, DRM removal, AZW3/KFX support, or AI visual analysis.
 - Import verifies the SHA-256 of the stored original. Identical bytes reuse the owner's existing book. Partially unreadable pages remain in the source checklist. Fully scanned books fail without AI charges.
-- Extraction runs in normal authenticated app requests, stores chunks and normalized source artifacts in R2, and saves status in Neon. Retry reuses completed extraction batches. MOBI receives a normalized EPUB derivative; the original remains available.
+- Extraction runs in normal authenticated app requests, stores sections, paragraphs, extracted images, batch checkpoints, and status in Neon. Retry reuses completed extraction batches. MOBI receives a normalized EPUB derivative; the original remains available.
 - AI starts only after a signed, 15-minute estimate is confirmed. Estimates use a character-based token approximation and current published OpenRouter pricing; actual usage, retries, and infrastructure costs can differ. There is no application spending cap. English cards explain source content only. Each request is bounded to 16,000 source characters with a 6,000-output-token ceiling.
 - Every AI request gets an attempt record. Provider tokens/cost are saved before output validation, including invalid outputs that may still incur charges. Requests interrupted before provider usage is received remain unavailable, never recorded as zero actual cost. The provider may charge an interrupted/retried request more than once; external API effects cannot be exactly-once across network failures.
-- The open app advances processing through `/api/library/books/:id/process`. Each request runs work sequentially within a 230-second budget and saves completed sections. Small books can finish in one request; larger ones continue in later requests. Closing the app pauses future requests; reopening resumes saved work. A database lease prevents multiple tabs from processing the same book; interrupted leases expire after 330 seconds. Failed sections require explicit retry. Successfully persisted section results are reused. Repeated ideas with identical normalized wording are consolidated within chapters while preserving supporting details and all references; semantic overlap may remain. Every card reference must identify an actual supplied passage. Extraction and AI coverage indicators cannot guarantee semantic completeness.
+- The open app advances processing through `/api/library/books/:id/process`. Each request runs work sequentially within a 230-second budget and saves completed sections. Small books can finish in one request; larger ones continue in later requests. Closing the app pauses future requests; reopening resumes saved work. A database lease prevents multiple tabs from processing the same book; interrupted leases expire after 330 seconds. Failed sections require explicit retry. Successfully persisted section results are reused. Source paragraphs and AI cards are relational rows with full-text search indexes; completed card versions are assembled from database results. R2 stores only original books, converted EPUB books, and covers. Repeated ideas with identical normalized wording are consolidated within chapters while preserving supporting details and all references; semantic overlap may remain. Every card reference must identify an actual supplied passage. Extraction and AI coverage indicators cannot guarantee semantic completeness.
 - Cancel stops subsequent generation steps; the in-flight request can finish and cost money. Cancelled versions remain archived; failed versions can retry unfinished chunks. A completed run is selected explicitly, preserving the old version's notes and progress.
 - Offline: opened books, active cards, and original bytes are cached automatically in IndexedDB. Wait for “Saved offline” before disconnecting. Browser eviction and quota limits can remove or prevent cached content. Uploads, generation, new versions, and uncached files require connectivity.
 - Synchronization preserves furthest progress and completed cards, resumes the most recently used location, honors explicit resets, merges bookmarks, and retains conflicting notes as separate copies. Receipts make mutation retries idempotent. Explicit sign-out clears private device storage. Shared devices should always sign out; browser storage is not an encrypted vault.
@@ -80,7 +98,7 @@ npm run test:browser
 npm run test:local-extraction
 ```
 
-Browser tests start an isolated production server on port 3104 and use locally installed Google Chrome (or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`). They mock external services only in the test browser; the application has no test login bypass. The PostgreSQL integration suite runs when `AJ_LIBRARY_TEST_DB` points to an isolated migrated database at `127.0.0.1:55438`; ordinary `npm test` skips those tests. It inserts a unique test owner and removes only that owner’s test data.
+Browser tests start an isolated production server on port 3104 and use locally installed Google Chrome (or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`). They mock external services only in the test browser; the application has no test login bypass. The PostgreSQL integration suite, Python database tests, and `test:local-extraction` run when `AJ_LIBRARY_TEST_DB` points to an isolated migrated database at `127.0.0.1:55438`; ordinary `npm test` skips those tests. It inserts a unique test owner and removes only that owner’s test data.
 
 ### Deployment vertical slice (requires configured services)
 

@@ -157,18 +157,10 @@ async function syncAll() {
   }
 }
 export async function fetchCards(id: string, version: string) {
-  const { url } = await api<{ url: string }>(
-    `books/${id}/runs/${version}/cards`,
-  );
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("Could not load card version");
-  return r.json() as Promise<SectionCards[]>;
+  return api<SectionCards[]>(`books/${id}/runs/${version}/cards`);
 }
 export async function fetchSource(id: string) {
-  const { url } = await api<{ url: string }>(`books/${id}/source`);
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("Could not load book content");
-  return r.json() as Promise<Source>;
+  return api<Source>(`books/${id}/source`);
 }
 export async function cacheBook(book: CachedBook) {
   const db = await local();

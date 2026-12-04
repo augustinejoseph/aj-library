@@ -25,7 +25,17 @@ vi.mock("../lib/storage", () => ({
   },
 }));
 import { db, sql as connection } from "../lib/db";
-import { books, users, runs, results, attempts } from "../lib/schema";
+import {
+  books,
+  users,
+  runs,
+  results,
+  attempts,
+  sourceSections,
+  sourceParagraphs,
+  extractionBatches,
+  resultCards,
+} from "../lib/schema";
 import { POST, GET } from "../app/api/library/[...path]/route";
 import { generateStep, prepareStep, publishStep } from "../lib/generation";
 import { processBook } from "../lib/processing";
@@ -123,6 +133,25 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
         status: "ready",
         sourceVersion: "v1",
       });
+    await db().insert(sourceSections).values({
+      bookId,
+      id: "p1",
+      chapter: "Chapter",
+      page: 1,
+      width: 100,
+      height: 100,
+      ordinal: 0,
+      rangeStart: 0,
+      warnings: [],
+    });
+    await db()
+      .insert(sourceParagraphs)
+      .values({
+        bookId,
+        sectionId: "p1",
+        ordinal: 0,
+        ...source.sections[0].paragraphs[0],
+      });
   });
   afterAll(async () => {
     await db().delete(books).where(eq(books.owner, owner));
@@ -138,6 +167,12 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       { params: Promise.resolve({ path: ["books", bookId, "sync"] }) },
     );
     expect(r.status).toBe(403);
+  });
+  it("serves source text from database rows through the authenticated API", async () => {
+    const r = await route(["books", bookId, "source"]);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual(source);
+    expect(mocks.json).not.toHaveBeenCalled();
   });
   it("replays mutation receipts without duplicating notes", async () => {
     const note = {
@@ -228,6 +263,15 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     await publishStep(id);
     const [run] = await db().select().from(runs).where(eq(runs.id, id));
     expect(run.status).toBe("done");
+    const response = await route(["books", bookId, "runs", id, "cards"]);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const published = await response.json();
+    expect(published[0].cards[0].idea).toBe(body.cards[0].idea);
+    expect(
+      await db().select().from(resultCards).where(eq(resultCards.runId, id)),
+    ).toHaveLength(1);
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(mocks.json).not.toHaveBeenCalled();
     const [book] = await db().select().from(books).where(eq(books.id, bookId));
     expect(book.activeVersion).toBeNull();
   });
@@ -289,14 +333,41 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     );
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        Response.json({
+      vi.fn(async (_url, init) => {
+        const payload = JSON.parse(init.body);
+        if (payload.action === "range") {
+          const importedId = payload.bookId;
+          await db().insert(sourceSections).values({
+            bookId: importedId,
+            id: "p1",
+            chapter: "Chapter",
+            page: 1,
+            width: 100,
+            height: 100,
+            ordinal: 0,
+            rangeStart: 0,
+            warnings: [],
+          });
+          await db()
+            .insert(sourceParagraphs)
+            .values({
+              bookId: importedId,
+              sectionId: "p1",
+              ordinal: 0,
+              ...source.sections[0].paragraphs[0],
+            });
+          await db()
+            .insert(extractionBatches)
+            .values({ bookId: importedId, start: 0, end: 1, bytes: 100 });
+          return Response.json({ count: 1 });
+        }
+        return Response.json({
           pageCount: 1,
           title: "Imported book",
           author: "Author",
           toc: [],
-        }),
-      ),
+        });
+      }),
     );
     expect(
       (await route(["books", first.book.id, "process"], "POST")).status,
@@ -369,5 +440,116 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       .set({ processingLeaseUntil: new Date(0) })
       .where(eq(books.id, bookId));
     expect(await processBook(bookId)).toEqual({ busy: false });
+  });
+  it("backfills and verifies legacy R2 content before cleanup, and can be rerun", async () => {
+    const { migrateContent } =
+      await import("../scripts/migrate-r2-content.mjs");
+    const id = randomUUID();
+    const legacy = {
+      ...source,
+      warnings: ['A "quote"', "漢字"],
+      sections: [
+        {
+          ...source.sections[0],
+          paragraphs: [
+            {
+              ...source.sections[0].paragraphs[0],
+              bbox: [1, 2, 3, 4],
+              image: "data:image/png;base64,AAAA",
+            },
+          ],
+        },
+      ],
+    };
+    await db()
+      .insert(books)
+      .values({
+        id,
+        owner,
+        hash: id,
+        title: "Legacy",
+        format: "pdf",
+        size: 1,
+        key: `books/${id}/original.pdf`,
+        status: "ready",
+        pageCount: 1,
+        sourceVersion: "v1",
+      });
+    const runId = randomUUID();
+    await db()
+      .insert(runs)
+      .values({
+        id: runId,
+        bookId: id,
+        model: "test",
+        sourceVersion: "v1",
+        promptVersion: "v1",
+        pricing: { prompt: 0, completion: 0 },
+        estimate: { input: 0, output: 0, cost: 0 },
+        total: 1,
+        status: "done",
+      });
+    await db()
+      .insert(results)
+      .values({
+        runId,
+        part: 0,
+        sectionId: "p1",
+        categories: ["Learning"],
+        gaps: [],
+      });
+    await db()
+      .insert(resultCards)
+      .values({
+        runId,
+        part: 0,
+        ordinal: 0,
+        id: "legacy-card",
+        ...body.cards[0],
+      });
+    const { consolidate } = await import("../lib/model");
+    const published = consolidate(
+      [
+        {
+          sectionId: "p1",
+          categories: ["Learning"],
+          gaps: [],
+          cards: [{ id: "legacy-card", ...body.cards[0] }],
+        },
+      ],
+      legacy,
+    );
+    const artifacts = new Map<string, unknown>([
+      [`books/${id}/source.json`, legacy],
+      [`books/${id}/ranges/0.json`, legacy.sections],
+      [`books/${id}/versions/${runId}.json`, []],
+    ]);
+    const read = async (key: string) => artifacts.get(key) ?? null;
+    const remove = vi.fn(async (key: string) => {
+      artifacts.delete(key);
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(
+        migrateContent(connection(), read, remove, true),
+      ).rejects.toThrow("Version verification failed");
+      expect(remove).not.toHaveBeenCalled();
+      artifacts.set(`books/${id}/versions/${runId}.json`, published);
+      await migrateContent(connection(), read, remove);
+      expect(remove).not.toHaveBeenCalled();
+      expect(await (await route(["books", id, "source"])).json()).toEqual(
+        legacy,
+      );
+      expect(
+        await (await route(["books", id, "runs", runId, "cards"])).json(),
+      ).toEqual(published);
+      await migrateContent(connection(), read, remove, true);
+      expect(artifacts.size).toBe(0);
+      expect(remove).toHaveBeenCalledTimes(3);
+      await migrateContent(connection(), read, remove, true);
+      expect(remove).toHaveBeenCalledTimes(3);
+    } finally {
+      log.mockRestore();
+    }
   });
 });

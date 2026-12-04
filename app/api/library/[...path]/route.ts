@@ -13,7 +13,8 @@ import {
   applyMutation,
   type ReadingState,
 } from "@/lib/model";
-import { sourceFor } from "@/lib/jobs";
+import { privateJson } from "@/lib/private-json";
+import { sourceFor, versionData } from "@/lib/jobs";
 import { models, estimate, PROMPT_VERSION } from "@/lib/ai";
 import { signQuote, readQuote } from "@/lib/quotes";
 import { processBook } from "@/lib/processing";
@@ -205,9 +206,7 @@ async function handle(
       return Response.json({ ok: true });
     }
     if (p[2] === "source" && method === "GET")
-      return Response.json({
-        url: await storage.read(`books/${id}/source.json`),
-      });
+      return privateJson(await sourceFor(id));
     if (p[2] === "file" && method === "GET") {
       const kind = new URL(req.url).searchParams.get("kind");
       const key =
@@ -294,9 +293,7 @@ async function handle(
       if (p[4] === "cards" && method === "GET") {
         if (run.status !== "done")
           throw new Error("Card version is not complete");
-        return Response.json({
-          url: await storage.read(`books/${id}/versions/${runId}.json`),
-        });
+        return privateJson(await versionData(runId));
       }
       if (p[4] === "activate" && method === "POST") {
         if (run.status !== "done")

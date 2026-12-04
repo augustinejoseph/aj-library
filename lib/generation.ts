@@ -2,7 +2,7 @@ import { requireAI } from "./features";
 import { eq, and, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
-import { attempts, results, runs } from "./schema";
+import { attempts, results, runs, resultCards } from "./schema";
 import { runRecord, sourceFor, publishRun } from "./jobs";
 import { tasks, prompt, systemPrompt } from "./ai";
 import { validateCards } from "./model";
@@ -96,8 +96,26 @@ export async function generateStep(id: string, part: number) {
       );
       await tx
         .insert(results)
-        .values({ runId: id, part, data })
+        .values({
+          runId: id,
+          part,
+          sectionId: data.sectionId,
+          coveredSections: data.coveredSections,
+          categories: data.categories,
+          gaps: data.gaps,
+        })
         .onConflictDoNothing();
+      if (data.cards.length)
+        await tx
+          .insert(resultCards)
+          .values(
+            data.cards.map((card, ordinal) => ({
+              ...card,
+              runId: id,
+              part,
+              ordinal,
+            })),
+          );
       await tx
         .update(attempts)
         .set({ ...accounting, status: "done" })

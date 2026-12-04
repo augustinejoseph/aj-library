@@ -1,0 +1,4 @@
+ALTER TABLE "result_cards" ADD CONSTRAINT "result_cards_runId_part_results_runId_part_fk" FOREIGN KEY ("runId","part") REFERENCES "public"."results"("runId","part") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "source_paragraphs" ADD CONSTRAINT "source_paragraphs_bookId_sectionId_source_sections_bookId_id_fk" FOREIGN KEY ("bookId","sectionId") REFERENCES "public"."source_sections"("bookId","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "result_card_search" ON "result_cards" USING gin (to_tsvector('simple', "title" || ' ' || "idea"));--> statement-breakpoint
+CREATE INDEX "source_paragraph_search" ON "source_paragraphs" USING gin (to_tsvector('simple', "text"));

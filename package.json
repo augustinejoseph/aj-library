@@ -20,7 +20,8 @@
     "format:python": "python3 -m black api extractor tests",
     "format:python:check": "python3 -m black --check api extractor tests",
     "gen:icons": "node scripts/generate-icons.mjs",
-    "test:local-extraction": "node scripts/check-local-extraction.mjs"
+    "test:local-extraction": "node scripts/check-local-extraction.mjs",
+    "db:migrate-content": "node scripts/migrate-r2-content.mjs"
   },
   "dependencies": {
     "@ajoseph/app-launcher": "file:vendor/ajoseph-app-launcher-0.1.5.tgz",
