@@ -77,7 +77,13 @@ async function mockLibrary(
     } else if (p.endsWith("/source")) data = source;
     else if (p.endsWith("/file")) data = { url: `${origin}/test-original` };
     else if (p.endsWith("/cards")) data = cards;
-    else if (p.endsWith("/settings")) data = { model: "test-model" };
+    else if (p.endsWith("/settings")) data = { model: "openai/test-model" };
+    else if (p.endsWith("/models"))
+      data = [
+        { id: "openai/test-model", name: "Test model" },
+        { id: "openai/other", name: "Other model" },
+        { id: "anthropic/test", name: "Claude test" },
+      ];
     else if (p.endsWith("/sync")) data = book.state;
     await r.fulfill({ json: data });
   });
@@ -99,7 +105,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   await expect(
     page.getByRole("heading", { name: "Your library", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /The Practice of Learning/ }).click();
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
   await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Idea cards", exact: true }).click();
   await expect(
@@ -116,10 +122,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   await page.unroute("**/api/library/**");
   await context.setOffline(true);
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Your library", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: /The Practice of Learning/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/books/${id}/read`));
   await expect(
     page.getByText(
       "Practice strengthens recall. Take breaks to make learning sustainable.",
@@ -193,14 +196,14 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   await page.goto("/");
   await page.locator(".category-filter summary").click();
   await page
-    .locator(".category-options")
+    .locator(".category-filter .dropdown-options")
     .getByRole("button", { name: "Learning", exact: true })
     .click();
   await expect(page.locator(".category-filter")).not.toHaveAttribute(
     "open",
     "",
   );
-  await page.getByRole("button", { name: /The Practice of Learning/ }).click();
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
   await expect(page.locator(".reflow")).toContainText(
     "Practice strengthens recall",
   );
@@ -222,7 +225,9 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
     page.getByRole("button", { name: "Mark finished" }),
   ).toBeVisible();
   await page.locator(".app-menu summary").click();
-  await expect(page.getByRole("combobox", { name: "Text size" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Text size", exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -234,7 +239,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   });
   await page
     .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("button", { name: "Your library" })
+    .getByRole("link", { name: "Your library" })
     .click();
   await expect(page.locator(".category-filter summary")).toContainText(
     "Learning",
@@ -253,7 +258,7 @@ test("idle library sync waits a minute", async ({ page }) => {
     page.getByRole("heading", { name: "Your library", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /The Practice of Learning/ }),
+    page.getByRole("link", { name: /The Practice of Learning/ }),
   ).toBeVisible();
   const initial = reads;
   await page.clock.fastForward(59000);
@@ -287,7 +292,7 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     r.fulfill({ json: longSource }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: /The Practice of Learning/ }).click();
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
   const reader = page.getByRole("region", { name: "Book reader" });
   await expect(reader).toBeVisible();
   await expect(page.locator(".canvas-navigation span")).not.toHaveText(
@@ -367,4 +372,101 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   await expect(page.locator(".canvas-navigation span")).toContainText(
     "Page 1 of",
   );
+});
+
+test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  const categories = page.locator(".category-filter");
+  await categories.locator("summary").click();
+  await page
+    .getByRole("heading", { name: "Your library", exact: true })
+    .click();
+  await expect(categories).not.toHaveAttribute("open", "");
+  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  const contents = page.locator(".contents-menu");
+  await contents.locator("summary").click();
+  await page.locator(".canvas-navigation span").click();
+  await expect(contents).not.toHaveAttribute("open", "");
+  await page.getByRole("button", { name: "Text size", exact: true }).click();
+  await page.getByRole("button", { name: "Large", exact: true }).click();
+  await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
+  await expect(page.locator(".text-size-control details")).not.toHaveAttribute(
+    "open",
+    "",
+  );
+  const bookmark = page.getByRole("button", { name: "Bookmark", exact: true });
+  await expect(bookmark).toHaveCSS("color", "rgb(138, 150, 144)");
+  await page.locator(".app-menu summary").click();
+  await page.locator(".canvas-navigation span").click();
+  await expect(page.locator(".app-menu")).not.toHaveAttribute("open", "");
+  await page.locator(".app-menu summary").click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL("/settings");
+  await page.getByRole("button", { name: "Provider", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Anthropic (Claude)", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Model", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Claude test", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("heading", { name: "AI settings" }).click();
+  await expect(page.locator(".field details[open]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Model", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".field details[open]")).toHaveCount(0);
+  await expect(page.locator("select")).toHaveCount(0);
+});
+
+test("book URLs, filters, tabs and browser history survive reloads", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/?category=Learning&q=Practice");
+  const book = page.getByRole("link", { name: /The Practice of Learning/ });
+  await expect(book).toHaveAttribute(
+    "href",
+    `/books/${id}/read?category=Learning&q=Practice`,
+  );
+  await book.click();
+  await page
+    .getByRole("button", { name: "Notes & bookmarks", exact: true })
+    .click();
+  await expect(page).toHaveURL(
+    `/books/${id}/notes?category=Learning&q=Practice`,
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Your notes & bookmarks", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Idea cards", exact: true }).click();
+  await expect(page).toHaveURL(
+    `/books/${id}/cards?category=Learning&q=Practice`,
+  );
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Your notes & bookmarks", exact: true }),
+  ).toBeVisible();
+  await page.goForward();
+  await expect(
+    page.getByRole("heading", { name: "Practice with intention" }),
+  ).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Your library" })
+    .click();
+  await expect(page).toHaveURL("/?category=Learning&q=Practice");
+  await expect(
+    page.getByRole("textbox", { name: "Search titles and authors" }),
+  ).toHaveValue("Practice");
+  await page.goto(`/books/${id}/read?section=1`);
+  await expect(page.getByRole("region", { name: "Book reader" })).toBeVisible();
+  await page.goto("/books/99999999-9999-4999-8999-999999999999/read");
+  await expect(
+    page.getByRole("heading", { name: "Book unavailable" }),
+  ).toBeVisible();
 });

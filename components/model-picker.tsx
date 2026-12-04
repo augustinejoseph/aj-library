@@ -1,4 +1,5 @@
 "use client";
+import { SelectDropdown } from "./dropdown";
 import {
   modelProvider,
   providerName,
@@ -19,43 +20,37 @@ export function ModelPicker({
   const available = models.filter((m) => modelProvider(m.id) === provider);
   return (
     <>
-      <label>
-        Provider
-        <select
+      <div className="field">
+        <span>Provider</span>
+        <SelectDropdown
+          label="Provider"
           value={provider}
           disabled={!models.length}
-          onChange={(e) => {
-            const first = models.find(
-              (m) => modelProvider(m.id) === e.target.value,
-            );
+          options={providerOptions(models, model).map((id) => ({
+            value: id,
+            label: providerName(id),
+          }))}
+          onChange={(value) => {
+            const first = models.find((m) => modelProvider(m.id) === value);
             if (first) onChange(first.id);
           }}
-        >
-          {!provider && <option value="">Select a provider</option>}
-          {providerOptions(models, model).map((id) => (
-            <option key={id} value={id}>
-              {providerName(id)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Model
-        <select
+        />
+      </div>
+      <div className="field">
+        <span>Model</span>
+        <SelectDropdown
+          label="Model"
           value={model}
           disabled={!available.length}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          {!available.some((m) => m.id === model) && (
-            <option value={model}>{model || "Select a model"}</option>
-          )}
-          {available.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          options={[
+            ...(!available.some((m) => m.id === model)
+              ? [{ value: model, label: model || "Select a model" }]
+              : []),
+            ...available.map((m) => ({ value: m.id, label: m.name })),
+          ]}
+          onChange={onChange}
+        />
+      </div>
       {!models.length && (
         <p className="muted">
           Model catalog unavailable. Your saved selection is preserved;

@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Dropdown, SelectDropdown } from "./dropdown";
+import { navigate as navigateUrl } from "@/lib/routes";
 import { createPortal } from "react-dom";
 import { ReaderCanvas } from "./reader-canvas";
 import { ModelPicker } from "./model-picker";
@@ -59,12 +61,18 @@ export function BookView({
   onChange,
   onRefresh,
   onError,
+  tab,
+  onTabChange: setTab,
+  sectionNumber,
 }: {
   book: CachedBook;
   online: boolean;
   onChange: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
+  tab: string;
+  onTabChange: (tab: string) => void;
+  sectionNumber?: number;
 }) {
   const [controls, setControls] = useState(true);
   const [fromEnd, setFromEnd] = useState(false);
@@ -73,8 +81,7 @@ export function BookView({
   useEffect(() => {
     setMenuTarget(document.getElementById("book-menu-actions"));
   }, []);
-  const [tab, setTab] = useState("read"),
-    [source, setSource] = useState<Source | undefined>(book.source),
+  const [source, setSource] = useState<Source | undefined>(book.source),
     [cards, setCards] = useState<SectionCards[]>(
       book.activeVersion ? book.versions?.[book.activeVersion] || [] : [],
     ),
@@ -107,6 +114,20 @@ export function BookView({
     [categories, setCategories] = useState(book.categories.join(", "));
   const version = book.activeVersion || "",
     state = book.state || initialState();
+  useEffect(() => {
+    if (
+      source &&
+      sectionNumber &&
+      Number.isInteger(sectionNumber) &&
+      sectionNumber > 0
+    )
+      setPage(Math.min(source.sections.length - 1, sectionNumber - 1));
+  }, [sectionNumber, source]);
+  function updateSection(index: number) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", String(index + 1));
+    navigateUrl(`${url.pathname}${url.search}`, true);
+  }
   async function work(action: () => Promise<void>) {
     setBusy(true);
     try {
@@ -131,8 +152,10 @@ export function BookView({
     setPage(
       Math.max(
         0,
-        Number(book.state.progress.original?.location?.replace("p", "")) - 1 ||
-          0,
+        (Number.isInteger(sectionNumber) && sectionNumber! > 0
+          ? sectionNumber! - 1
+          : Number(book.state.progress.original?.location?.replace("p", "")) -
+            1) || 0,
       ),
     );
     setSource(book.source);
@@ -269,6 +292,7 @@ export function BookView({
     const next = Math.max(0, Math.min(source.sections.length - 1, index));
     setFromEnd(fromEnd);
     setPage(next);
+    updateSection(next);
     setHighlight(target);
     await progress(
       "original",
@@ -390,6 +414,7 @@ export function BookView({
                   }
                   setFromEnd(false);
                   setPage(0);
+                  updateSection(0);
                   setResetRevision((revision) => revision + 1);
                 })
               }
@@ -476,12 +501,17 @@ export function BookView({
           {tab === "read" && (
             <div className="reading-layout">
               <aside className="contents-panel">
-                <details className="contents-menu">
-                  <summary>
-                    <BookOpen size={16} />
-                    <span>{section?.chapter || "Contents"}</span>
-                    <ChevronRight size={16} />
-                  </summary>
+                <Dropdown
+                  className="contents-menu"
+                  label="Contents"
+                  summary={
+                    <>
+                      <BookOpen size={16} />
+                      <span>{section?.chapter || "Contents"}</span>
+                      <ChevronRight size={16} />
+                    </>
+                  }
+                >
                   <div className="chapter-list">
                     {source?.sections
                       .filter(
@@ -505,7 +535,7 @@ export function BookView({
                         </button>
                       ))}
                   </div>
-                </details>
+                </Dropdown>
               </aside>
               <div className="reader-column">
                 <div className="reader-controls">
@@ -542,19 +572,19 @@ export function BookView({
                     <ChevronRight size={18} />
                   </button>
                   {book.format !== "pdf" && (
-                    <label className="text-size-control">
-                      <span>Text size</span>
-                      <select
-                        aria-label="Text size"
-                        value={fontSize}
-                        onChange={(e) => setFontSize(Number(e.target.value))}
-                      >
-                        <option value={17}>Small</option>
-                        <option value={19}>Medium</option>
-                        <option value={23}>Large</option>
-                        <option value={28}>Extra large</option>
-                      </select>
-                    </label>
+                    <div className="text-size-control">
+                      <SelectDropdown
+                        label="Text size"
+                        value={String(fontSize)}
+                        onChange={(value) => setFontSize(Number(value))}
+                        options={[
+                          { value: "17", label: "Small" },
+                          { value: "19", label: "Medium" },
+                          { value: "23", label: "Large" },
+                          { value: "28", label: "Extra large" },
+                        ]}
+                      />
+                    </div>
                   )}
                 </div>
                 {!section ? (

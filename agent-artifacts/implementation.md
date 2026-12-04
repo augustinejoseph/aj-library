@@ -18,14 +18,14 @@ All three periodic paths skip hidden documents. Initial load, reconnect, manual 
 
 ## Validation
 
-Browser coverage includes mobile category selection, collapsed contents, icon actions, text-size access, breadcrumb return, horizontal overflow, a minute-long idle sync interval, and install-state persistence. Existing browser coverage exercises offline reading, notes and processing continuation. Validation on 2026-12-04:
+Validated on 2026-12-04:
 
-- `npm run typecheck` and `npm run build` passed.
-- `npm test`: 28 passed, 12 skipped (existing environment-dependent integration coverage).
-- Browser suite: eight checks passed initially; the idle-sync check needed to wait for the initial book load before measuring. That corrected check passed on its targeted rerun, covering all nine browser checks.
-- Inspected the generated 390px library and reader screenshots for layout and reading space.
+- Production build and TypeScript check passed.
+- Unit suite: 28 passed, 12 existing environment-dependent tests skipped.
+- All 12 browser checks passed across the full suite and targeted reruns. Coverage includes offline deep-link reload, source-linked cards and notes, URL filters and history, dropdown selection/outside-click/Escape, provider/model choices, muted annotations, mobile layout, paginated reading and installation.
+- Inspected the generated 390px reader screenshot with the shared text-size dropdown and muted paragraph actions.
 
-Real-device Safari installation and actual cloud synchronization were not exercised; browser tests use API fixtures.
+Real-device Safari installation, physical touch behavior, PDF pagination and live cloud synchronization were not manually exercised; browser tests use API fixtures.
 
 ## Fixed reader refinement
 
@@ -35,4 +35,19 @@ The reading canvas uses CSS columns inside a clipped, viewport-sized surface. It
 
 Within-section page position is remembered on this device. Reset progress clears those positions for the book and returns to the first page. Changing type size or viewport dimensions recalculates pagination. Within-section page indexes do not sync between devices; section progress continues to sync normally.
 
-Refinement validation: production build and TypeScript compilation passed. All ten browser checks passed; the expanded reader check also passed after adding swipe, backward section entry, and reset-position assertions. Inspected the 390px fixed-reader screenshot. The reader shell accounts for notices when allocating remaining viewport height. Real-device touch behavior and PDF pagination have not been manually inspected.
+## Dropdowns and URL routing
+
+Category, text size, provider and model choices now share `SelectDropdown`; the contents and overflow menus share its underlying `Dropdown`. All use the established white/green palette, checked choices, muted chevrons and subtle shadows. Triggers expose button and expanded state. Outside pointer interaction, moving keyboard focus outside, choosing an item, and Escape dismiss menus. Paragraph annotation tools remain muted until hover or keyboard focus.
+
+| Destination             | URL                                             |
+| ----------------------- | ----------------------------------------------- |
+| Library                 | `/`                                             |
+| Filtered/search library | `/?category=Learning&filter=reading&q=Practice` |
+| Reader                  | `/books/<uuid>/read`                            |
+| Reader source section   | `/books/<uuid>/read?section=13`                 |
+| Idea cards              | `/books/<uuid>/cards`                           |
+| Notes and bookmarks     | `/books/<uuid>/notes`                           |
+| AI processing           | `/books/<uuid>/processing`                      |
+| Settings                | `/settings`                                     |
+
+The URL is the source of truth for book selection, tabs and filters. Library query parameters carry through book routes and breadcrumbs. Changing source sections replaces the current history entry to avoid filling Back history with every page turn. Search edits also replace the current entry; view changes and filter selections create entries. Book links retain hrefs and normal modified-click behavior. Unknown/unavailable books show an explicit empty state; malformed book IDs redirect to the library and unknown views redirect to the reader. Direct links remain subject to existing authentication and ownership checks.

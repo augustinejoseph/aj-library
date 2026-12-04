@@ -1,0 +1,116 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
+
+export function Dropdown({
+  summary,
+  children,
+  className = "",
+  label,
+  disabled = false,
+}: {
+  summary: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+  label?: string;
+  disabled?: boolean;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const outside = (event: Event) => {
+      const menu = ref.current;
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+    };
+  }, []);
+  return (
+    <details
+      ref={ref}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className={`dropdown ${className}`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        }
+      }}
+    >
+      <summary
+        role="button"
+        aria-expanded={open}
+        aria-label={label}
+        aria-disabled={disabled || undefined}
+        tabIndex={disabled ? -1 : 0}
+        onClick={(event) => {
+          if (disabled) event.preventDefault();
+        }}
+      >
+        {summary}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+export function SelectDropdown({
+  value,
+  options,
+  onChange,
+  label,
+  disabled,
+  className = "",
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  label: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <Dropdown
+      className={`select-dropdown ${className}`}
+      label={label}
+      disabled={disabled}
+      summary={
+        <>
+          <span>
+            {options.find((option) => option.value === value)?.label || value}
+          </span>
+          <ChevronDown size={16} />
+        </>
+      }
+    >
+      <div
+        className="dropdown-panel dropdown-options"
+        aria-label={`${label} options`}
+      >
+        {options.map((option) => (
+          <button
+            type="button"
+            key={option.value}
+            aria-pressed={option.value === value}
+            onClick={(event) => {
+              onChange(option.value);
+              const menu = event.currentTarget.closest("details");
+              if (menu) {
+                menu.open = false;
+                menu.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <span>{option.label}</span>
+            {option.value === value && <Check size={16} />}
+          </button>
+        ))}
+      </div>
+    </Dropdown>
+  );
+}

@@ -1,5 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Dropdown, SelectDropdown } from "./dropdown";
+import { AppLink } from "./app-link";
+import { bookPath, bookViews, navigate } from "@/lib/routes";
 import { signIn, signOut } from "next-auth/react";
 import { AppLauncher } from "@ajoseph/app-launcher";
 import {
@@ -13,8 +17,6 @@ import {
   RefreshCw,
   Settings,
   ChevronLeft,
-  ChevronDown,
-  Check,
   MoreVertical,
 } from "lucide-react";
 import {
@@ -32,20 +34,48 @@ import { InstallApp } from "./install-app";
 import { ModelPicker } from "./model-picker";
 import type { ModelOption } from "@/lib/model-options";
 export function LibraryApp() {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const parts = pathname.split("/");
+  const selected = parts[1] === "books" ? parts[2] : null;
+  const tab = bookViews.find((view) => view === parts[3]) || "read";
+  const category = params.get("category") || "";
+  const query = params.get("q") || "";
+  const filter = ["all", "reading", "saved", "unread", "finished"].includes(
+    params.get("filter") || "",
+  )
+    ? params.get("filter")!
+    : "all";
+  const settingsOpen = pathname === "/settings";
+  const libraryQuery = new URLSearchParams();
+  if (category) libraryQuery.set("category", category);
+  if (query) libraryQuery.set("q", query);
+  if (filter !== "all") libraryQuery.set("filter", filter);
+  const suffix = libraryQuery.size ? `?${libraryQuery}` : "";
+  const libraryHref = `/${suffix}`;
+  const setSelected = (id: string | null) =>
+    navigate(id ? `${bookPath(id)}${suffix}` : libraryHref);
+  const updateFilter = (updates: Record<string, string>, replace = false) => {
+    const next = new URLSearchParams(libraryQuery);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value && value !== "all") next.set(key, value);
+      else next.delete(key);
+    }
+    navigate(next.size ? `/?${next}` : "/", replace);
+  };
+  const setCategory = (value: string) => updateFilter({ category: value });
+  const setFilter = (value: string) => updateFilter({ filter: value });
+  const setQuery = (value: string) => updateFilter({ q: value }, true);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [session, setSession] = useState<"loading" | "signed-out" | "ready">(
       "loading",
     ),
     [email, setEmail] = useState(""),
     [books, setBooks] = useState<CachedBook[]>([]),
-    [selected, setSelected] = useState<string | null>(null),
-    [query, setQuery] = useState(""),
-    [category, setCategory] = useState(""),
-    [filter, setFilter] = useState("all"),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [online, setOnline] = useState(true),
     [busy, setBusy] = useState(false),
-    [settingsOpen, setSettingsOpen] = useState(false),
     [model, setModel] = useState(""),
     [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -53,6 +83,7 @@ export function LibraryApp() {
     await sync();
     const remote = await api<CachedBook[]>("books");
     setBooks(await mergeBooks(remote));
+    setLibraryLoaded(true);
   }
   useEffect(() => {
     let mounted = true;
@@ -92,6 +123,7 @@ export function LibraryApp() {
           if (mounted) {
             setEmail(owner);
             setBooks(await db.getAll("books"));
+            setLibraryLoaded(true);
             setSession("ready");
             setOnline(navigator.onLine);
             setMessage("Showing saved library. Connect to sync changes.");
@@ -247,16 +279,31 @@ export function LibraryApp() {
       );
     }
   }
-  async function openSettings() {
-    setSettingsOpen(true);
-    try {
-      const s = await api<{ model: string }>("settings");
-      setModel(s.model);
-      setModelOptions(await api<ModelOption[]>("models"));
-    } catch (e) {
-      setError(String(e));
-    }
+  function openSettings() {
+    navigate(`/settings${suffix}`);
   }
+  function closeSettings() {
+    navigate(libraryHref);
+  }
+  useEffect(() => {
+    if (!settingsOpen || session !== "ready") return;
+    let active = true;
+    (async () => {
+      try {
+        const s = await api<{ model: string }>("settings");
+        const options = await api<ModelOption[]>("models");
+        if (active) {
+          setModel(s.model);
+          setModelOptions(options);
+        }
+      } catch (e) {
+        if (active) setError(String(e));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [settingsOpen, session]);
   const chosen = books.find((b) => b.id === selected);
   const categories = [...new Set(books.flatMap((b) => b.categories))].sort();
   const bookStatus = (b: CachedBook) =>
@@ -305,12 +352,12 @@ export function LibraryApp() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <button className="wordmark plain" onClick={() => setSelected(null)}>
+        <AppLink className="wordmark plain" href={libraryHref}>
           <span className="brand-icon">
             <BookOpen size={21} />
           </span>
           <span>AJ Library</span>
-        </button>
+        </AppLink>
         <div className="header-actions">
           <InstallApp />
           <button
@@ -321,18 +368,11 @@ export function LibraryApp() {
             <Plus size={18} />
             {busy ? "Adding book…" : "Add a book"}
           </button>
-          <details
+          <Dropdown
             className="app-menu"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.currentTarget.open = false;
-                e.currentTarget.querySelector("summary")?.focus();
-              }
-            }}
+            label="More actions"
+            summary={<MoreVertical size={20} />}
           >
-            <summary aria-label="More actions" title="More actions">
-              <MoreVertical size={20} />
-            </summary>
             <div
               className="app-menu-items"
               onClick={(e) => {
@@ -355,15 +395,13 @@ export function LibraryApp() {
                 Sign out and clear offline data
               </button>
             </div>
-          </details>
+          </Dropdown>
         </div>
         <nav>
           <button
             className={!selected && filter === "all" ? "active" : ""}
             onClick={() => {
-              setSelected(null);
-              setFilter("all");
-              setCategory("");
+              updateFilter({ filter: "all", category: "" });
             }}
           >
             <Library size={18} />
@@ -372,7 +410,6 @@ export function LibraryApp() {
           <button
             className={filter === "reading" ? "active" : ""}
             onClick={() => {
-              setSelected(null);
               setFilter("reading");
             }}
           >
@@ -382,7 +419,6 @@ export function LibraryApp() {
           <button
             className={filter === "saved" ? "active" : ""}
             onClick={() => {
-              setSelected(null);
               setFilter("saved");
             }}
           >
@@ -399,7 +435,6 @@ export function LibraryApp() {
                   key={c}
                   className={category === c ? "active" : ""}
                   onClick={() => {
-                    setSelected(null);
                     setCategory(category === c ? "" : c);
                   }}
                 >
@@ -430,10 +465,10 @@ export function LibraryApp() {
           <nav className="breadcrumbs" aria-label="Breadcrumb">
             {chosen && (
               <>
-                <button onClick={() => setSelected(null)}>
+                <AppLink href={libraryHref}>
                   <ChevronLeft size={16} />
                   Your library
-                </button>
+                </AppLink>
                 <span aria-hidden="true">/</span>
                 <span className="breadcrumb-title">{chosen.title}</span>
               </>
@@ -481,11 +516,27 @@ export function LibraryApp() {
             <button onClick={() => setMessage("")}>Dismiss</button>
           </div>
         )}
-        {chosen ? (
+        {selected && !chosen && libraryLoaded ? (
+          <section className="empty-state">
+            <h1>Book unavailable</h1>
+            <p>
+              This book is not in your library or has not been saved on this
+              device.
+            </p>
+            <AppLink href={libraryHref}>Your library</AppLink>
+          </section>
+        ) : selected && !chosen ? (
+          <p className="notice">Opening book…</p>
+        ) : chosen ? (
           <BookView
             key={chosen.id}
             book={chosen}
             online={online}
+            tab={tab}
+            onTabChange={(view) =>
+              navigate(`${bookPath(chosen.id, view)}${window.location.search}`)
+            }
+            sectionNumber={Number(params.get("section")) || undefined}
             onChange={async () => {
               setBooks(await (await local()).getAll("books"));
             }}
@@ -528,47 +579,23 @@ export function LibraryApp() {
                 />
               </label>
             </div>
-            <details
+            <SelectDropdown
               className="category-filter"
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.currentTarget.open = false;
-                  e.currentTarget.querySelector("summary")?.focus();
-                }
-              }}
-            >
-              <summary>
-                {" "}
-                <span>{category || "All categories"}</span>
-                <ChevronDown size={16} />
-              </summary>
-              <div className="category-options" aria-label="Categories">
-                {["", ...categories].map((c) => (
-                  <button
-                    key={c}
-                    aria-pressed={category === c}
-                    onClick={(e) => {
-                      setCategory(c);
-                      const menu = e.currentTarget.closest("details");
-                      if (menu) {
-                        menu.open = false;
-                        menu.querySelector("summary")?.focus();
-                      }
-                    }}
-                  >
-                    <span>{c || "All categories"}</span>
-                    {category === c && <Check size={16} />}
-                  </button>
-                ))}
-              </div>
-            </details>
+              label="Category"
+              value={category}
+              options={[
+                { value: "", label: "All categories" },
+                ...categories.map((value) => ({ value, label: value })),
+              ]}
+              onChange={setCategory}
+            />
             <div className="book-grid">
               {visible.map((b) => (
                 <BookTile
                   key={b.id}
                   book={b}
                   status={bookStatus(b)}
-                  onClick={() => setSelected(b.id)}
+                  href={`${bookPath(b.id)}${suffix}`}
                 />
               ))}
               <button
@@ -618,7 +645,7 @@ export function LibraryApp() {
               onChange={setModel}
             />
             <div className="actions">
-              <button onClick={() => setSettingsOpen(false)}>Close</button>
+              <button onClick={() => closeSettings()}>Close</button>
               <button
                 className="primary"
                 disabled={!online || !model.trim()}
@@ -628,7 +655,7 @@ export function LibraryApp() {
                       method: "PUT",
                       body: JSON.stringify({ model }),
                     });
-                    setSettingsOpen(false);
+                    closeSettings();
                   } catch (e) {
                     setError(String(e));
                   }
@@ -646,11 +673,11 @@ export function LibraryApp() {
 function BookTile({
   book,
   status,
-  onClick,
+  href,
 }: {
   book: CachedBook;
   status: string;
-  onClick: () => void;
+  href: string;
 }) {
   const [cover, setCover] = useState("");
   useEffect(() => {
@@ -685,7 +712,7 @@ function BookTile({
     (book.state.progress.original?.furthest || 0) * 100,
   );
   return (
-    <button className="book-tile" onClick={onClick}>
+    <AppLink className="book-tile" href={href} aria-label={book.title}>
       <div
         className={`book-cover tone-${parseInt(book.hash.slice(0, 2), 16) % 5}`}
       >
@@ -717,6 +744,6 @@ function BookTile({
           <span style={{ width: `${progress}%` }} />
         </div>
       )}
-    </button>
+    </AppLink>
   );
 }
