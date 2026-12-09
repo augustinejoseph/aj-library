@@ -23,10 +23,21 @@ export async function generateStep(id: string, part: number) {
   requireAI();
   const initial = await runRecord(id);
   if (initial.status === "cancelled") return false;
+  const source = await sourceFor(initial.bookId);
+  const section = tasks(source, initial.promptVersion)[part];
+  if (!section) throw new Error("Source section missing");
   const attemptId = randomUUID();
   await db()
     .insert(attempts)
-    .values({ id: attemptId, runId: id, part, status: "requesting" });
+    .values({
+      id: attemptId,
+      runId: id,
+      part,
+      status: "requesting",
+      taskKey: `cards:${part}`,
+      sectionTitle: `${section.chapter} · card passage ${part + 1}`,
+      sectionIds: section.coveredSections || [section.id],
+    });
   let accounting = unknownUsage();
   try {
     const outcome = await db().transaction(async (tx) => {
@@ -40,11 +51,8 @@ export async function generateStep(id: string, part: number) {
         .from(results)
         .where(and(eq(results.runId, id), eq(results.part, part)));
       if (existing) return "existing";
-      const source = await sourceFor(run.bookId);
       if (source.version !== run.sourceVersion)
         throw new Error("Source changed; start a new generation");
-      const section = tasks(source, run.promptVersion)[part];
-      if (!section) throw new Error("Source section missing");
       const body = await groqCompletion(
         run.model,
         systemPrompt,

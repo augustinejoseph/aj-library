@@ -2587,3 +2587,122 @@ test("Groq quota pauses keep cancellation available and summaries remain cached 
     page.getByRole("region", { name: "Book summary" }),
   ).toContainText("Book summary from chapter summaries.");
 });
+
+for (const width of [390, 1280]) {
+  test(`book and section token usage and settings totals at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockLibrary(page);
+    await page.route(`**/api/library/books/${id}/runs`, (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: version,
+            model: "openai/gpt-oss-120b",
+            status: "done",
+            completed: 1,
+            total: 1,
+            createdAt: new Date().toISOString(),
+            estimate: { input: 100, output: 100, cost: 0 },
+            attempts: [
+              {
+                id: "a",
+                part: 0,
+                taskKey: "cards:0",
+                sectionTitle: "Learning · card passage 1",
+                sectionIds: ["p1", "p2"],
+                status: "failed",
+                input: 100,
+                output: 20,
+                cost: "0",
+                error: "Invalid output",
+              },
+              {
+                id: "b",
+                part: 0,
+                taskKey: "cards:0",
+                sectionTitle: "Learning · card passage 1",
+                sectionIds: ["p1", "p2"],
+                status: "done",
+                input: 80,
+                output: 40,
+                cost: "0",
+                error: null,
+              },
+              {
+                id: "c",
+                part: 1,
+                taskKey: "book",
+                sectionTitle: "Book summary",
+                sectionIds: [],
+                status: "done",
+                input: 10,
+                output: 5,
+                cost: "0",
+                error: null,
+              },
+              {
+                id: "d",
+                part: 1,
+                taskKey: "chapter:0",
+                sectionTitle: "Chapter summary",
+                sectionIds: ["p1", "p2"],
+                status: "failed",
+                input: null,
+                output: null,
+                cost: null,
+                error: "Interrupted",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    await page.route("**/api/library/settings", (route) =>
+      route.fulfill({
+        json: {
+          model: "openai/gpt-oss-120b",
+          usage: {
+            input: 1000,
+            output: 250,
+            total: 1250,
+            attempts: 8,
+            unavailable: 1,
+          },
+        },
+      }),
+    );
+    await page.goto(`/books/${id}/details`);
+    const usage = page.getByRole("region", {
+      name: "Book token usage",
+      exact: true,
+    });
+    await expect(usage.locator("dd")).toHaveText(["190", "65", "255", "4"]);
+    await expect(usage).toContainText("Usage unavailable for 1 attempt(s)");
+    await dismissSidebar(page);
+    await usage.locator("summary").click();
+    const table = usage.getByRole("table");
+    await expect(table.getByRole("row")).toHaveCount(4);
+    const passage = table
+      .getByRole("row")
+      .filter({ hasText: "Learning · card passage 1" });
+    await expect(passage.locator("td")).toHaveText(["180", "60", "240", "2"]);
+    await expect(passage).toContainText("2 source sections processed together");
+    expect(await usage.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await page.goto("/settings");
+    const total = page.getByRole("region", {
+      name: "Total token usage",
+      exact: true,
+    });
+    await expect(total.locator("dd")).toHaveText([
+      "1,000",
+      "250",
+      "1,250",
+      "8",
+    ]);
+    await expect(total).toContainText("Usage unavailable for 1 attempt(s)");
+  });
+}

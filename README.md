@@ -103,6 +103,12 @@ Prettier formats web code and documentation; Black formats Python. Generated out
 
 Existing completed OpenRouter versions remain readable. Cancel unfinished OpenRouter generations and start a new Groq version; they cannot safely resume with a different provider and chunking policy. New versions require explicit selection as before. API costs are recorded as zero only when Groq reports token usage for this free-plan setup; missing usage stays unknown. This configuration does not enforce the billing plan on your Groq account.
 
+### Token usage
+
+Book details show recorded input, output, total tokens, and attempt counts across all versions. Expand **Usage by section** for card passages, chapter summaries, and book summaries; retries for the same task are combined. When a request contains multiple source sections, its tokens are counted once for that shared passage. Settings show totals across books currently in the library, including failed/cancelled versions and retries. Deleting a book removes its usage history from these totals.
+
+Run `npm run db:migrate` to add persistent task labels and source-section IDs to attempts. Existing provider token counts are preserved. The migration recovers card-passage labels from saved results where possible; older summary attempts use a numbered fallback because their exact reduction task was not saved. Missing provider usage stays unavailable rather than being treated as a measured zero. Reading usage does not call Groq.
+
 ### Background import setup
 
 1. Create an Upstash QStash account and set `QSTASH_TOKEN`, its regional `QSTASH_URL` (default `https://qstash.upstash.io`), and `IMPORT_WORKER_SECRET` (a random value of at least 32 characters). These can live in `APP_CONFIG`.

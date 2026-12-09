@@ -422,6 +422,14 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       .from(attempts)
       .where(eq(attempts.runId, id));
     expect(usage).toHaveLength(2);
+    expect(
+      usage.every(
+        (a) =>
+          a.taskKey === "cards:0" &&
+          a.sectionTitle === "Chapter · card passage 1",
+      ),
+    ).toBe(true);
+    expect(usage.map((a) => a.sectionIds)).toEqual([["p1"], ["p1"]]);
     expect(usage.map((a) => a.cost).sort()).toEqual(["0", "0"]);
     await generateStep(id, 0);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -640,8 +648,145 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     ).json();
     expect(cards[0].summary).toContain("recall");
     expect(cards[0].bookSummary).toContain("recall");
+    const recorded = await db()
+      .select()
+      .from(attempts)
+      .where(eq(attempts.runId, active.id));
+    expect(recorded.map((a) => a.taskKey).sort()).toEqual([
+      "book",
+      "cards:0",
+      "chapter:0",
+    ]);
+    expect(recorded.find((a) => a.taskKey === "chapter:0")?.sectionIds).toEqual(
+      ["p1"],
+    );
+    expect(recorded.find((a) => a.taskKey === "book")?.sectionTitle).toBe(
+      "Book summary",
+    );
   });
 
+  it("reports only the owner's saved-book tokens across retries and versions, even when AI is disabled", async () => {
+    const foreignOwner = `foreign-${randomUUID()}@example.com`;
+    const ownBook = randomUUID(),
+      foreignBook = randomUUID();
+    const ownRun = randomUUID(),
+      secondRun = randomUUID(),
+      foreignRun = randomUUID();
+    const baseline = (await (await route(["settings"])).json()).usage;
+    await db().insert(users).values({ id: foreignOwner, email: foreignOwner });
+    try {
+      await db()
+        .insert(books)
+        .values([
+          {
+            id: ownBook,
+            owner,
+            hash: ownBook,
+            title: "Usage fixture",
+            format: "epub",
+            size: 1,
+            key: ownBook,
+          },
+          {
+            id: foreignBook,
+            owner: foreignOwner,
+            hash: foreignBook,
+            title: "Private fixture",
+            format: "epub",
+            size: 1,
+            key: foreignBook,
+          },
+        ]);
+      const run = (id: string, bookId: string) => ({
+        id,
+        bookId,
+        model: "openai/gpt-oss-120b",
+        sourceVersion: "v1",
+        promptVersion: PROMPT_VERSION,
+        status: "failed",
+        total: 1,
+        pricing: { prompt: 0, completion: 0 },
+        estimate: { input: 0, output: 0, cost: 0 },
+      });
+      await db()
+        .insert(runs)
+        .values([
+          run(ownRun, ownBook),
+          run(secondRun, bookId),
+          run(foreignRun, foreignBook),
+        ]);
+      await db()
+        .insert(attempts)
+        .values([
+          {
+            id: randomUUID(),
+            runId: ownRun,
+            part: 0,
+            taskKey: "cards:0",
+            status: "failed",
+            input: 100,
+            output: 20,
+          },
+          {
+            id: randomUUID(),
+            runId: ownRun,
+            part: 0,
+            taskKey: "cards:0",
+            status: "done",
+            input: 80,
+            output: 40,
+          },
+          {
+            id: randomUUID(),
+            runId: secondRun,
+            part: 0,
+            status: "done",
+            input: 10,
+            output: 5,
+          },
+          {
+            id: randomUUID(),
+            runId: secondRun,
+            part: 1,
+            status: "failed",
+            input: null,
+            output: null,
+          },
+          {
+            id: randomUUID(),
+            runId: foreignRun,
+            part: 0,
+            status: "done",
+            input: 100000,
+            output: 100000,
+          },
+        ]);
+      process.env.AI_ENABLED = "false";
+      const response = await route(["settings"]);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      const settings = await response.json();
+      expect(settings.aiEnabled).toBe(false);
+      expect(settings.usage).toEqual({
+        input: baseline.input + 190,
+        output: baseline.output + 65,
+        total: baseline.total + 255,
+        attempts: baseline.attempts + 4,
+        unavailable: baseline.unavailable + 1,
+      });
+      const history = await (await route(["books", ownBook, "runs"])).json();
+      expect(history).toHaveLength(1);
+      expect(history[0].attempts).toHaveLength(2);
+      expect(
+        history[0].attempts.every(
+          (a: { taskKey: string }) => a.taskKey === "cards:0",
+        ),
+      ).toBe(true);
+    } finally {
+      process.env.AI_ENABLED = "true";
+      await db().delete(books).where(eq(books.id, foreignBook));
+      await db().delete(users).where(eq(users.id, foreignOwner));
+    }
+  });
   it("waits for live requests and recovers expired leases", async () => {
     await db()
       .update(books)

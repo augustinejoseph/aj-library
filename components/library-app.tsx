@@ -44,6 +44,8 @@ import { BookView } from "./book-view";
 import { BookAI } from "./book-ai";
 import { InstallApp } from "./install-app";
 import { ModelPicker } from "./model-picker";
+import { TokenUsageTotals } from "./token-usage";
+import type { TokenUsage } from "@/lib/token-usage";
 import type { ModelOption } from "@/lib/model-options";
 export function LibraryApp() {
   const pathname = usePathname();
@@ -93,6 +95,7 @@ export function LibraryApp() {
     [busy, setBusy] = useState(false),
     [model, setModel] = useState(""),
     [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [usage, setUsage] = useState<TokenUsage>();
   const [bookToolbarTarget, setBookToolbarTarget] =
     useState<HTMLDivElement | null>(null);
   const [bookMenuTarget, setBookMenuTarget] = useState<HTMLDivElement | null>(
@@ -506,16 +509,18 @@ export function LibraryApp() {
     navigate(libraryHref);
   }
   useEffect(() => {
-    if (!settingsOpen || session !== "ready") return;
+    if (!settingsOpen || session !== "ready" || !online) return;
+    setUsage(undefined);
     let active = true;
     (async () => {
       try {
-        const s = await api<{ model: string }>("settings");
-        const options = await api<ModelOption[]>("models");
+        const s = await api<{ model: string; usage?: TokenUsage }>("settings");
         if (active) {
           setModel(s.model);
-          setModelOptions(options);
+          setUsage(s.usage);
         }
+        const options = await api<ModelOption[]>("models");
+        if (active) setModelOptions(options);
       } catch (e) {
         if (active) setError(String(e));
       }
@@ -523,7 +528,7 @@ export function LibraryApp() {
     return () => {
       active = false;
     };
-  }, [settingsOpen, session]);
+  }, [settingsOpen, session, online]);
   const chosen = books.find((b) => b.id === selected);
   const categories = [...new Set(books.flatMap((b) => b.categories))].sort();
   const bookStatus = (b: CachedBook) =>
@@ -1025,6 +1030,23 @@ export function LibraryApp() {
               configured Groq API key. You can change the model before each
               generation.
             </p>
+            <section
+              aria-label="Total token usage"
+              className="settings-token-usage"
+            >
+              <h3>Total token usage</h3>
+              {!online ? (
+                <p className="muted">Connect to view current token usage.</p>
+              ) : usage ? (
+                <TokenUsageTotals usage={usage} />
+              ) : (
+                <p className="muted">Token usage is not available yet.</p>
+              )}
+              <p className="muted">
+                Across books currently in your library, including all versions,
+                summaries, and retries.
+              </p>
+            </section>
             <div className="theme-setting">
               <span>Reading theme</span>
               <ThemePicker value={theme} onChange={changeTheme} />

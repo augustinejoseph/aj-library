@@ -4,7 +4,13 @@ import { Layers } from "lucide-react";
 import { ModelPicker } from "./model-picker";
 import { api, type CachedBook } from "@/lib/offline";
 import type { Run } from "@/lib/schema";
-type Attempt = {
+import {
+  tokenUsage,
+  sectionTokenUsage,
+  type TokenAttempt,
+} from "@/lib/token-usage";
+import { TokenUsageTotals } from "./token-usage";
+type Attempt = TokenAttempt & {
   id: string;
   status: string;
   input: number | null;
@@ -50,6 +56,7 @@ export function BookAI({
   );
   const latest = activeRun || history[0];
   const selected = history.find((run) => run.id === version);
+  const usage = tokenUsage(history.flatMap((run) => run.attempts));
   async function historyRefresh() {
     setHistory(await api<History[]>(`books/${book.id}/runs`));
   }
@@ -122,6 +129,87 @@ export function BookAI({
                 : "Not generated"}
         </span>
       </div>
+      <section className="book-token-usage" aria-label="Book token usage">
+        <h3>Book token usage</h3>
+        {!online ? (
+          <p className="muted">Connect to view current token usage.</p>
+        ) : !loaded ? (
+          <p className="muted">Loading token usage…</p>
+        ) : (
+          <>
+            <TokenUsageTotals usage={usage} />
+            <p className="muted">
+              Across all versions, including summaries and retries.
+            </p>
+            {history.some((run) => run.attempts.length > 0) && (
+              <details className="section-token-usage">
+                <summary>Usage by section</summary>
+                <p className="muted">
+                  Sections sent together share one usage row. Repeated attempts
+                  for the same passage are combined.
+                </p>
+                {history
+                  .filter((run) => run.attempts.length > 0)
+                  .map((run) => (
+                    <div key={run.id}>
+                      <h4>
+                        Version {run.id.slice(0, 8)} · {run.model}
+                      </h4>
+                      <div
+                        className="token-usage-table"
+                        role="region"
+                        aria-label={`Section token usage for version ${run.id.slice(0, 8)}`}
+                        tabIndex={0}
+                      >
+                        <table>
+                          <thead>
+                            <tr>
+                              <th scope="col">Section</th>
+                              <th scope="col">Input</th>
+                              <th scope="col">Output</th>
+                              <th scope="col">Total</th>
+                              <th scope="col">Attempts</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {sectionTokenUsage(run.attempts, run.total).map(
+                              (section) => (
+                                <tr key={section.key}>
+                                  <th scope="row">
+                                    {section.title}
+                                    {section.sectionIds.length > 1 && (
+                                      <small>
+                                        {section.sectionIds.length} source
+                                        sections processed together
+                                      </small>
+                                    )}
+                                    {section.usage.unavailable > 0 && (
+                                      <small>Some usage unavailable</small>
+                                    )}
+                                  </th>
+                                  <td>
+                                    {section.usage.input.toLocaleString()}
+                                  </td>
+                                  <td>
+                                    {section.usage.output.toLocaleString()}
+                                  </td>
+                                  <td>
+                                    {section.usage.total.toLocaleString()}
+                                  </td>
+                                  <td>{section.usage.attempts}</td>
+                                </tr>
+                              ),
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
+              </details>
+            )}
+          </>
+        )}
+      </section>
       {book.status !== "ready" && (
         <p className="muted">
           Generation is available once the book finishes importing.

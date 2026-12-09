@@ -70,9 +70,10 @@ export function summaryPlan(
 }
 export async function generateSummaryStep(id: string) {
   const run = await runRecord(id);
+  const source = await sourceFor(run.bookId);
   const groups = consolidate(
     (await completedResults(id)).map((r) => r.data),
-    await sourceFor(run.bookId),
+    source,
   );
   const saved = new Map(
     (await db().select().from(summaries).where(eq(summaries.runId, id))).map(
@@ -81,6 +82,11 @@ export async function generateSummaryStep(id: string) {
   );
   const task = summaryPlan(groups, saved);
   if (!task) return true;
+  const chapterIndex = /^chapter:(\d+)/.exec(task.key)?.[1];
+  const group =
+    chapterIndex === undefined ? undefined : groups[Number(chapterIndex)];
+  const chapter =
+    group && source.sections.find((s) => s.id === group.sectionId)?.chapter;
   const attemptId = randomUUID();
   let accounting = unknownUsage();
   await db()
@@ -90,6 +96,11 @@ export async function generateSummaryStep(id: string) {
       runId: id,
       part: run.total + saved.size,
       status: "requesting",
+      taskKey: task.key,
+      sectionTitle: group
+        ? `Chapter summary · ${chapter || group.sectionId}`
+        : "Book summary",
+      sectionIds: group ? group.coveredSections || [group.sectionId] : [],
     });
   try {
     const generated = await db().transaction(async (tx) => {

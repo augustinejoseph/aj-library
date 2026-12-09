@@ -3,7 +3,7 @@ import { auth, ownerId } from "@/auth";
 import { allowed, sameOrigin } from "@/lib/access";
 import { db, sql as connection } from "@/lib/db";
 import { books, runs, attempts, settings } from "@/lib/schema";
-import { and, eq, desc, inArray } from "drizzle-orm";
+import { and, eq, desc, asc, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { storage } from "@/lib/storage";
 import {
@@ -49,7 +49,26 @@ async function handle(
           .select()
           .from(settings)
           .where(eq(settings.owner, owner));
-        return Response.json({
+        const [usage] = await db()
+          .select({
+            input: sql<number>`coalesce(sum(${attempts.input}), 0)`.mapWith(
+              Number,
+            ),
+            output: sql<number>`coalesce(sum(${attempts.output}), 0)`.mapWith(
+              Number,
+            ),
+            attempts: sql<number>`count(*)`.mapWith(Number),
+            unavailable:
+              sql<number>`count(*) filter (where ${attempts.input} is null or ${attempts.output} is null)`.mapWith(
+                Number,
+              ),
+          })
+          .from(attempts)
+          .innerJoin(runs, eq(attempts.runId, runs.id))
+          .innerJoin(books, eq(runs.bookId, books.id))
+          .where(eq(books.owner, owner));
+        return privateJson({
+          usage: { ...usage, total: usage.input + usage.output },
           aiEnabled: aiEnabled(),
           model:
             row?.model && GROQ_MODELS.includes(row.model)
@@ -318,8 +337,9 @@ async function handle(
           .select()
           .from(attempts)
           .innerJoin(runs, eq(attempts.runId, runs.id))
-          .where(eq(runs.bookId, id));
-        return Response.json(
+          .where(eq(runs.bookId, id))
+          .orderBy(asc(attempts.part), asc(attempts.createdAt));
+        return privateJson(
           rows.map((run) => ({
             ...run,
             attempts: usage

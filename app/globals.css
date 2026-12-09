@@ -4199,3 +4199,51 @@ progress {
 .book-ai .run-card {
   margin-top: 12px;
 }
+
+.book-token-usage,
+.settings-token-usage {
+  margin: 20px 0;
+}
+.token-usage-totals dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.token-usage-totals dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.token-usage-totals dd {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.section-token-usage > summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.token-usage-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.token-usage-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.token-usage-table th,
+.token-usage-table td {
+  text-align: right;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.token-usage-table th:first-child {
+  text-align: left;
+  min-width: 140px;
+  overflow-wrap: anywhere;
+}
+.token-usage-table small {
+  display: block;
+  color: var(--muted);
+  font-weight: normal;
+}

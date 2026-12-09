@@ -89,6 +89,9 @@ export const attempts = pgTable("attempts", {
     .notNull()
     .references(() => runs.id, { onDelete: "cascade" }),
   part: integer().notNull(),
+  taskKey: text(),
+  sectionTitle: text(),
+  sectionIds: text().array().notNull().default([]),
   status: text().notNull(),
   providerId: text(),
   input: integer(),

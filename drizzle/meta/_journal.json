@@ -43,6 +43,13 @@
       "when": 1796836411168,
       "tag": "0005_uneven_blacklash",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796837091539,
+      "tag": "0006_outstanding_scarecrow",
+      "breakpoints": true
     }
   ]
 }
