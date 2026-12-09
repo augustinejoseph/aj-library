@@ -384,8 +384,6 @@ async function handle(
         .where(and(eq(runs.id, runId), eq(runs.bookId, id)));
       if (!run) throw new Error("Run not found");
       if (p[4] === "cards" && method === "GET") {
-        if (run.status !== "done")
-          throw new Error("Card version is not complete");
         return privateJson(await versionData(runId));
       }
       if (p[4] === "activate" && method === "POST") {

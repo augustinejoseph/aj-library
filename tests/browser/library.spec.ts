@@ -2706,3 +2706,67 @@ for (const width of [390, 1280]) {
     await expect(total).toContainText("Usage unavailable for 1 attempt(s)");
   });
 }
+
+test("generated cards can be previewed before the first version finishes", async ({
+  page,
+}) => {
+  const book = await mockLibrary(page);
+  Object.assign(book, { activeVersion: null });
+  await page.route(`**/api/library/books/${id}/runs`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: version,
+          model: "openai/gpt-oss-120b",
+          status: "running",
+          completed: 1,
+          total: 2,
+          estimate: { input: 100, output: 100, cost: 0 },
+          attempts: [],
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }),
+  );
+  let requests = 0;
+  await page.route(
+    `**/api/library/books/${id}/runs/${version}/cards`,
+    (route) => {
+      requests++;
+      return route.fulfill({
+        json: [
+          {
+            ...cards[0],
+            cards:
+              requests === 1
+                ? cards[0].cards
+                : [
+                    ...cards[0].cards,
+                    {
+                      ...cards[0].cards[0],
+                      id: "card-2",
+                      title: "A newly generated idea",
+                    },
+                  ],
+          },
+        ],
+      });
+    },
+  );
+  await page.goto(`/books/${id}/details`);
+  await expect(
+    page.getByRole("button", { name: "View generated cards", exact: true }),
+  ).toBeVisible();
+  await dismissSidebar(page);
+  await page
+    .getByRole("button", { name: "View generated cards", exact: true })
+    .click();
+  await expect(page.locator(".idea-card")).toHaveCount(1);
+  await expect(page.locator(".cards-layout")).toContainText(
+    "Preview of generated cards",
+  );
+  await expect(page.locator(".idea-card")).toHaveCount(2, { timeout: 12000 });
+  await expect(page.locator(".cards-layout")).toContainText(
+    "A newly generated idea",
+  );
+});

@@ -627,6 +627,15 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       (r: { status: string }) => r.status === "running",
     );
     expect(active.resumeAt).toBeTruthy();
+    const preview = await route(["books", bookId, "runs", active.id, "cards"]);
+    expect(preview.status).toBe(200);
+    const partialCards = await preview.json();
+    expect(partialCards[0].cards.length).toBeGreaterThan(0);
+    expect(partialCards[0].bookSummary).toBeUndefined();
+    expect(
+      (await route(["books", bookId, "runs", active.id, "activate"], "POST"))
+        .status,
+    ).not.toBe(200);
     for (let i = 0; i < 4; i++) {
       await db()
         .update(aiQuota)

@@ -232,7 +232,6 @@ export async function completedResults(id: string) {
 }
 export async function versionData(id: string) {
   const run = await runRecord(id);
-  if (run.status !== "done") throw new Error("Card version is not complete");
   const groups = consolidate(
     (await completedResults(id)).map((r) => r.data),
     await sourceFor(run.bookId),

@@ -51,6 +51,7 @@ export function BookView({
   onRefresh,
   onError,
   tab,
+  previewVersion,
   onTabChange: setTab,
   sectionNumber,
   menuTarget,
@@ -70,7 +71,8 @@ export function BookView({
   onRefresh: () => Promise<void>;
   onError: (error: string) => void;
   tab: string;
-  onTabChange: (tab: string) => void;
+  previewVersion?: string;
+  onTabChange: (tab: string, previewVersion?: string) => void;
   sectionNumber?: number;
   menuTarget: HTMLElement | null;
   toolbarTarget: HTMLElement | null;
@@ -214,7 +216,7 @@ export function BookView({
   const [title, setTitle] = useState(book.title),
     [author, setAuthor] = useState(book.author),
     [categories, setCategories] = useState(book.categories.join(", "));
-  const version = book.activeVersion || "",
+  const version = previewVersion || book.activeVersion || "",
     state = book.state || initialState();
   useEffect(() => {
     if (
@@ -341,30 +343,47 @@ export function BookView({
       setCards([]);
       return;
     }
+    if (previewVersion && !online) return;
     let alive = true;
-    (async () => {
+    const refresh = async () => {
       try {
         const cached = await (await local()).get("books", book.id);
-        let data = cached?.versions?.[version];
+        let data = previewVersion ? undefined : cached?.versions?.[version];
         if (!data && online) {
           data = await fetchCards(book.id, version);
-          await cacheVersion(book.id, version, data);
+          if (!previewVersion) await cacheVersion(book.id, version, data);
         }
         if (alive) setCards(data || []);
       } catch (e) {
         onError(String(e));
       }
-    })();
+    };
+    setCards([]);
+    void refresh();
+    const timer =
+      previewVersion && online
+        ? setInterval(() => {
+            if (!document.hidden) void refresh();
+          }, 5000)
+        : undefined;
     return () => {
       alive = false;
+      clearInterval(timer);
     };
-  }, [book.id, version, online]);
+  }, [book.id, version, online, previewVersion]);
+  const restoredCardLocation = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (tab === "cards" && state.progress[version]?.location) {
-      const id = state.progress[version].location;
-      document
-        .getElementById(`card-${id}`)
-        ?.scrollIntoView({ block: "center" });
+    if (tab !== "cards") {
+      restoredCardLocation.current = undefined;
+      return;
+    }
+    const id = state.progress[version]?.location;
+    const key = `${version}:${id}`;
+    if (!id || restoredCardLocation.current === key) return;
+    const element = document.getElementById(`card-${id}`);
+    if (element) {
+      element.scrollIntoView({ block: "center" });
+      restoredCardLocation.current = key;
     }
   }, [tab, version, cards]);
   async function mutate(mutation: Mutation) {
@@ -1129,6 +1148,12 @@ export function BookView({
                 Cards explain extracted text and may miss nuance. Visuals and
                 extraction gaps require source inspection.
               </p>
+              {previewVersion && (
+                <p role="status">
+                  Preview of generated cards. More cards and summaries appear as
+                  processing continues.
+                </p>
+              )}
               {cards[0]?.bookSummary && (
                 <section className="chapter-cards" aria-label="Book summary">
                   <h3>Book summary</h3>
@@ -1414,7 +1439,9 @@ export function BookView({
                 online={online}
                 onRefresh={onRefresh}
                 onError={onError}
-                onCards={() => setTab("cards")}
+                onCards={(id) => {
+                  setTab("cards", id);
+                }}
               />
               <h2>Source coverage</h2>
               <p className="muted">

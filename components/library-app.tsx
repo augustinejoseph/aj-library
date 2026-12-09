@@ -856,9 +856,9 @@ export function LibraryApp() {
               online={online}
               onRefresh={refresh}
               onError={setError}
-              onCards={() =>
+              onCards={(preview) =>
                 navigate(
-                  `${bookPath(chosen.id, "cards")}?from=details${libraryQuery.size ? `&${libraryQuery}` : ""}`,
+                  `${bookPath(chosen.id, "cards")}?from=details${preview ? `&preview=${encodeURIComponent(preview)}` : ""}${libraryQuery.size ? `&${libraryQuery}` : ""}`,
                 )
               }
             />
@@ -915,9 +915,15 @@ export function LibraryApp() {
             keepAwake={keepAwake}
             onKeepAwakeChange={changeKeepAwake}
             tab={tab}
-            onTabChange={(view) =>
-              navigate(`${bookPath(chosen.id, view)}${window.location.search}`)
-            }
+            previewVersion={params.get("preview") || undefined}
+            onTabChange={(view, preview) => {
+              const query = new URLSearchParams(window.location.search);
+              if (view === "cards") {
+                if (preview) query.set("preview", preview);
+                else query.delete("preview");
+              }
+              navigate(`${bookPath(chosen.id, view)}?${query}`);
+            }}
             sectionNumber={Number(params.get("section")) || undefined}
             onChange={async () => {
               setBooks(await (await local()).getAll("books"));

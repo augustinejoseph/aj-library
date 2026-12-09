@@ -37,7 +37,7 @@ export function BookAI({
   online: boolean;
   onRefresh: () => Promise<void>;
   onError: (message: string) => void;
-  onCards: () => void;
+  onCards: (previewVersion?: string) => void;
 }) {
   const [history, setHistory] = useState<History[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -247,6 +247,11 @@ export function BookAI({
               open.
             </p>
           )}
+          {activeRun.completed > 0 && (
+            <button onClick={() => onCards(activeRun.id)} disabled={!online}>
+              View generated cards
+            </button>
+          )}
           <button
             disabled={!online || busy}
             onClick={() =>
@@ -271,7 +276,7 @@ export function BookAI({
       <div className="actions">
         {version && (
           <button
-            onClick={onCards}
+            onClick={() => onCards()}
             disabled={!online && !book.versions?.[version]}
           >
             View idea cards
