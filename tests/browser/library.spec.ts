@@ -2517,3 +2517,73 @@ test("AI details retries failures and opens cached cards offline", async ({
     .click();
   await expect(page.locator(".idea-card").first()).toBeVisible();
 });
+
+test("Groq quota pauses keep cancellation available and summaries remain cached offline", async ({
+  page,
+  context,
+}) => {
+  await mockLibrary(page);
+  await page.route(`**/api/library/books/${id}/runs`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: version,
+          model: "openai/gpt-oss-120b",
+          status: "running",
+          completed: 1,
+          total: 1,
+          resumeAt: new Date(Date.now() + 3600000).toISOString(),
+          createdAt: new Date().toISOString(),
+          estimate: { input: 100, output: 100, cost: 0 },
+          attempts: [],
+        },
+      ],
+    }),
+  );
+  await page.route(
+    `**/api/library/books/${id}/runs/${version}/cards`,
+    (route) =>
+      route.fulfill({
+        json: [
+          {
+            ...cards[0],
+            summary: "Chapter summary from saved cards.",
+            bookSummary: "Book summary from chapter summaries.",
+          },
+        ],
+      }),
+  );
+  await page.goto(`/books/${id}/details`);
+  await dismissSidebar(page);
+  const panel = page.getByRole("region", { name: "AI idea cards" });
+  await expect(panel).toContainText("Quota pause · resumes after");
+  await expect(panel).toContainText("Preparing chapter and book summaries");
+  await expect(
+    panel.getByRole("button", { name: "Cancel remaining work" }),
+  ).toBeEnabled();
+  await dismissSidebar(page);
+  await panel
+    .getByRole("button", { name: "View idea cards", exact: true })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Book summary" }),
+  ).toContainText("Book summary from chapter summaries.");
+  await expect(page.locator(".cards-layout")).toContainText(
+    "Chapter summary from saved cards.",
+  );
+  await expect(page.locator(".offline-save")).toHaveAttribute(
+    "title",
+    "Saved offline",
+  );
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    while (!navigator.serviceWorker.controller)
+      await new Promise((r) => setTimeout(r, 50));
+  });
+  await page.unrouteAll();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "Book summary" }),
+  ).toContainText("Book summary from chapter summaries.");
+});

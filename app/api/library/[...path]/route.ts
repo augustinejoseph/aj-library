@@ -15,7 +15,13 @@ import {
 } from "@/lib/model";
 import { privateJson } from "@/lib/private-json";
 import { sourceFor, versionData } from "@/lib/jobs";
-import { models, estimate, PROMPT_VERSION } from "@/lib/ai";
+import {
+  models,
+  estimate,
+  PROMPT_VERSION,
+  defaultModel,
+  GROQ_MODELS,
+} from "@/lib/ai";
 import { signQuote, readQuote } from "@/lib/quotes";
 import { backgroundImportsEnabled, requestImport } from "@/lib/import-queue";
 import { processBook } from "@/lib/processing";
@@ -46,13 +52,17 @@ async function handle(
         return Response.json({
           aiEnabled: aiEnabled(),
           model:
-            row?.model || process.env.OPENROUTER_MODEL || "openai/gpt-4.1-mini",
+            row?.model && GROQ_MODELS.includes(row.model)
+              ? row.model
+              : defaultModel(),
         });
       }
       if (method === "PUT") {
         const data = z
           .object({ model: z.string().min(1).max(200) })
           .parse(await req.json());
+        if (!GROQ_MODELS.includes(data.model))
+          throw new Error("Choose a supported Groq model");
         await db()
           .insert(settings)
           .values({ owner, ...data })
@@ -282,14 +292,14 @@ async function handle(
         .object({ model: z.string().min(1).max(200) })
         .parse(await req.json());
       const selected = (await models()).find((m) => m.id === model);
-      if (!selected)
-        throw new Error("Choose an available model with published pricing");
+      if (!selected) throw new Error("Choose an available Groq model");
       const source = await sourceFor(id),
         e = estimate(source, selected);
       const quote = {
         bookId: id,
         model,
         sourceVersion: source.version,
+        promptVersion: PROMPT_VERSION,
         pricing: e.pricing,
         estimate: { input: e.input, output: e.output, cost: e.cost },
         total: e.total,
@@ -326,6 +336,11 @@ async function handle(
         const quote = readQuote(body.token);
         if (quote.bookId !== id || quote.sourceVersion !== book.sourceVersion)
           throw new Error("Estimate does not match this book");
+        if (
+          quote.promptVersion !== PROMPT_VERSION ||
+          !GROQ_MODELS.includes(quote.model)
+        )
+          throw new Error("Request a new Groq estimate");
         await connection().begin(async (tx) => {
           await tx`select pg_advisory_xact_lock(hashtextextended(${id},0))`;
           const [old] = await tx`select * from runs where id=${body.id}`;
@@ -375,6 +390,8 @@ async function handle(
       }
       if (p[4] === "retry" && method === "POST") {
         requireAI();
+        if (run.promptVersion !== PROMPT_VERSION)
+          throw new Error("Generate a new Groq version for this book");
         if (run.status !== "failed")
           throw new Error(
             "Only failed runs can be retried; cancelled runs remain archived",
@@ -388,7 +405,7 @@ async function handle(
               "A generation is already in progress for this book",
             );
           const rows =
-            await tx`update runs set status='queued',error=null where id=${runId} and status='failed' returning id`;
+            await tx`update runs set status='queued',error=null,"resumeAt"=null where id=${runId} and status='failed' returning id`;
           return rows.length > 0;
         });
         return Response.json({ ok: true });

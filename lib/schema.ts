@@ -65,6 +65,7 @@ export const runs = pgTable("runs", {
     .notNull(),
   total: integer().notNull(),
   completed: integer().notNull().default(0),
+  resumeAt: timestamp({ withTimezone: true }),
   error: text(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
@@ -195,4 +196,23 @@ export const resultCards = pgTable(
       sql`to_tsvector('simple', ${t.title} || ' ' || ${t.idea})`,
     ),
   ],
+);
+
+// One shared quota ledger prevents simultaneous requests from different books/instances.
+export const aiQuota = pgTable("ai_quota", {
+  id: text().primaryKey(),
+  nextAt: timestamp({ withTimezone: true }).notNull(),
+  dayStart: timestamp({ withTimezone: true }).notNull(),
+  tokens: integer().notNull().default(0),
+});
+export const summaries = pgTable(
+  "summaries",
+  {
+    runId: uuid()
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    key: text().notNull(),
+    summary: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.key] })],
 );

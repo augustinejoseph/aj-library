@@ -95,8 +95,8 @@ it("uses ALLOWED_EMAIL and removes obsolete configuration", () => {
     "ALLOWED_EMAIL",
     "AUTH_GOOGLE_ID",
     "AUTH_GOOGLE_SECRET",
-    "OPENROUTER_API_KEY",
-    "OPENROUTER_MODEL",
+    "GROQ_API_KEY",
+    "GROQ_MODEL",
     "AI_ENABLED",
   ])
     expect(config).toHaveProperty(key);

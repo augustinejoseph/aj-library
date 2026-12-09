@@ -1,4 +1,12 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeAll,
+  afterAll,
+  beforeEach,
+} from "vitest";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 const mocks = vi.hoisted(() => ({
@@ -35,11 +43,16 @@ import {
   sourceParagraphs,
   extractionBatches,
   resultCards,
+  aiQuota,
+  summaries,
 } from "../lib/schema";
 import { POST, GET } from "../app/api/library/[...path]/route";
 import { generateStep, prepareStep, publishStep } from "../lib/generation";
 import { processBook } from "../lib/processing";
 import { signQuote } from "../lib/quotes";
+import { PROMPT_VERSION } from "../lib/ai";
+import { AIPaused, groqCompletion } from "../lib/groq";
+import { summarySchema } from "../lib/summaries";
 import type { Source } from "../lib/model";
 const url = process.env.AJ_LIBRARY_TEST_DB;
 const enabled =
@@ -102,9 +115,9 @@ async function newRun() {
     .values({
       id,
       bookId,
-      model: "test",
+      model: "openai/gpt-oss-120b",
       sourceVersion: "v1",
-      promptVersion: "v1",
+      promptVersion: PROMPT_VERSION,
       pricing: { prompt: 1, completion: 1 },
       estimate: { input: 10, output: 10, cost: 20 },
       total: 1,
@@ -114,7 +127,11 @@ async function newRun() {
 describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
   beforeAll(async () => {
     process.env.ALLOWED_EMAIL = owner;
-    process.env.OPENROUTER_API_KEY = "test";
+    process.env.AUTH_URL = "http://localhost:3004";
+    process.env.AI_ENABLED = "true";
+    process.env.GROQ_TOKENS_PER_MINUTE = "8000";
+    process.env.GROQ_TOKENS_PER_DAY = "200000";
+    process.env.GROQ_API_KEY = "test";
     process.env.AUTH_SECRET = "test-secret-is-at-least-32-characters";
     mocks.auth.mockResolvedValue({ user: { email: owner } });
     mocks.json.mockResolvedValue(source);
@@ -153,11 +170,149 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
         ...source.sections[0].paragraphs[0],
       });
   });
+  beforeEach(async () => {
+    await db().delete(aiQuota).where(eq(aiQuota.id, "groq"));
+  });
   afterAll(async () => {
+    await db().delete(aiQuota).where(eq(aiQuota.id, "groq"));
     await db().delete(books).where(eq(books.owner, owner));
     await db().delete(users).where(eq(users.id, owner));
     await connection().end();
+    await connection("quota").end();
     vi.unstubAllGlobals();
+  });
+  it("reserves shared quota atomically across independent requests and reconciles usage", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          id: "quota-test",
+          usage: { prompt_tokens: 20, completion_tokens: 10 },
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({ summary: "A useful summary." }),
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    const usage = vi.fn();
+    const call = () =>
+      groqCompletion(
+        "openai/gpt-oss-120b",
+        "Summarize",
+        "Text",
+        summarySchema,
+        1200,
+        usage,
+      );
+    const outcomes = await Promise.allSettled([call(), call()]);
+    expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+    const failed = outcomes.find(
+      (o) => o.status === "rejected",
+    ) as PromiseRejectedResult;
+    expect(failed.reason).toBeInstanceOf(AIPaused);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [quota] = await db()
+      .select()
+      .from(aiQuota)
+      .where(eq(aiQuota.id, "groq"));
+    expect(quota.tokens).toBe(30);
+    expect(usage).toHaveBeenCalledWith({
+      providerId: "quota-test",
+      input: 20,
+      output: 10,
+      cost: "0",
+    });
+    const request = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(request.usage).toBeUndefined();
+    expect(request.response_format.json_schema.strict).toBe(true);
+    expect(request.reasoning_effort).toBe("low");
+  });
+  it("persists provider daily throttling without repeatedly calling Groq", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(null, {
+            status: 429,
+            headers: { "retry-after": "7200" },
+          }),
+      ),
+    );
+    const call = () =>
+      groqCompletion(
+        "openai/gpt-oss-120b",
+        "Summarize",
+        "Text",
+        summarySchema,
+        1200,
+        () => {},
+      );
+    await expect(call()).rejects.toMatchObject({ requested: true });
+    const [quota] = await db()
+      .select()
+      .from(aiQuota)
+      .where(eq(aiQuota.id, "groq"));
+    expect(quota.nextAt.getTime()).toBeGreaterThan(Date.now() + 7190000);
+    expect(quota.tokens).toBe(0);
+    await expect(call()).rejects.toMatchObject({ requested: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("retains unknown reservations and waits for the local daily budget to reset", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("connection interrupted");
+      }),
+    );
+    const call = () =>
+      groqCompletion(
+        "openai/gpt-oss-120b",
+        "Summarize",
+        "Text",
+        summarySchema,
+        1200,
+        () => {},
+      );
+    await expect(call()).rejects.toThrow("connection interrupted");
+    const [reserved] = await db()
+      .select()
+      .from(aiQuota)
+      .where(eq(aiQuota.id, "groq"));
+    expect(reserved.tokens).toBeGreaterThan(1200);
+    await db()
+      .update(aiQuota)
+      .set({ tokens: 199000, nextAt: new Date(0) })
+      .where(eq(aiQuota.id, "groq"));
+    await expect(call()).rejects.toBeInstanceOf(AIPaused);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await db()
+      .update(aiQuota)
+      .set({ dayStart: new Date(Date.now() - 86400001) })
+      .where(eq(aiQuota.id, "groq"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: JSON.stringify({ summary: "Resumed." }) },
+            },
+          ],
+        }),
+      ),
+    );
+    await expect(call()).resolves.toEqual({ summary: "Resumed." });
+    const [reset] = await db()
+      .select()
+      .from(aiQuota)
+      .where(eq(aiQuota.id, "groq"));
+    expect(reset.tokens).toBe(reserved.tokens);
   });
   it("requires owner authentication and rejects cross-origin writes", async () => {
     mocks.auth.mockResolvedValueOnce(null);
@@ -232,6 +387,7 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
             usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.002 },
             choices: [
               {
+                finish_reason: "stop",
                 message: {
                   content: JSON.stringify({
                     ...body,
@@ -246,18 +402,27 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
           Response.json({
             id: "valid",
             usage: { prompt_tokens: 20, completion_tokens: 30, cost: 0.004 },
-            choices: [{ message: { content: JSON.stringify(body) } }],
+            choices: [
+              {
+                finish_reason: "stop",
+                message: { content: JSON.stringify(body) },
+              },
+            ],
           }),
         ),
     );
     await expect(generateStep(id, 0)).rejects.toThrow("source outside");
+    await db()
+      .update(aiQuota)
+      .set({ nextAt: new Date(0) })
+      .where(eq(aiQuota.id, "groq"));
     await generateStep(id, 0);
     const usage = await db()
       .select()
       .from(attempts)
       .where(eq(attempts.runId, id));
     expect(usage).toHaveLength(2);
-    expect(usage.map((a) => a.cost).sort()).toEqual(["0.002", "0.004"]);
+    expect(usage.map((a) => a.cost).sort()).toEqual(["0", "0"]);
     await generateStep(id, 0);
     expect(fetch).toHaveBeenCalledTimes(2);
     await publishStep(id);
@@ -283,7 +448,12 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       vi.fn(async () =>
         Response.json({
           id: "single",
-          choices: [{ message: { content: JSON.stringify(body) } }],
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: JSON.stringify(body) },
+            },
+          ],
         }),
       ),
     );
@@ -396,7 +566,8 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     const id = randomUUID(),
       token = signQuote({
         bookId,
-        model: "confirmed-model",
+        model: "openai/gpt-oss-120b",
+        promptVersion: PROMPT_VERSION,
         sourceVersion: "v1",
         pricing: { prompt: 0.001, completion: 0.002 },
         estimate: { input: 100, output: 100, cost: 0.3 },
@@ -411,19 +582,32 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       1,
     );
     const [run] = await db().select().from(runs).where(eq(runs.id, id));
-    expect(run.model).toBe("confirmed-model");
+    expect(run.model).toBe("openai/gpt-oss-120b");
     expect(run.estimate.cost).toBe(0.3);
   });
-  it("finishes pending cards through a normal request and reuses completed sections", async () => {
+  it("pauses at quota and resumes cards and summaries through normal requests", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        Response.json({
+      vi.fn(async (_url, options) => {
+        const request = JSON.parse(String(options?.body));
+        const isSummary = request.max_completion_tokens === 1200;
+        return Response.json({
           id: "request-based",
-          usage: { prompt_tokens: 10, completion_tokens: 20, cost: 0.01 },
-          choices: [{ message: { content: JSON.stringify(body) } }],
-        }),
-      ),
+          usage: { prompt_tokens: 10, completion_tokens: 20 },
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify(
+                  isSummary
+                    ? { summary: "Practice helps recall, with breaks." }
+                    : body,
+                ),
+              },
+            },
+          ],
+        });
+      }),
     );
     const replies = await Promise.all([
       route(["books", bookId, "process"], "POST"),
@@ -431,16 +615,33 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     ]);
     expect(replies.every((r) => r.status === 200)).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(1);
-    const history = await (await route(["books", bookId, "runs"])).json();
-    expect(
-      history.find((run: { model: string }) => run.model === "confirmed-model")
-        .status,
-    ).toBe("done");
-    await processBook(bookId);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [book] = await db().select().from(books).where(eq(books.id, bookId));
-    expect(book.processingLease).toBeNull();
+    const active = (await (await route(["books", bookId, "runs"])).json()).find(
+      (r: { status: string }) => r.status === "running",
+    );
+    expect(active.resumeAt).toBeTruthy();
+    for (let i = 0; i < 4; i++) {
+      await db()
+        .update(aiQuota)
+        .set({ nextAt: new Date(0) })
+        .where(eq(aiQuota.id, "groq"));
+      await db()
+        .update(runs)
+        .set({ resumeAt: null })
+        .where(eq(runs.id, active.id));
+      expect((await route(["books", bookId, "process"], "POST")).status).toBe(
+        200,
+      );
+    }
+    const [run] = await db().select().from(runs).where(eq(runs.id, active.id));
+    expect(run.status).toBe("done");
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const cards = await (
+      await route(["books", bookId, "runs", active.id, "cards"])
+    ).json();
+    expect(cards[0].summary).toContain("recall");
+    expect(cards[0].bookSummary).toContain("recall");
   });
+
   it("waits for live requests and recovers expired leases", async () => {
     await db()
       .update(books)
@@ -496,9 +697,9 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       .values({
         id: runId,
         bookId: id,
-        model: "test",
+        model: "openai/gpt-oss-120b",
         sourceVersion: "v1",
-        promptVersion: "v1",
+        promptVersion: PROMPT_VERSION,
         pricing: { prompt: 0, completion: 0 },
         estimate: { input: 0, output: 0, cost: 0 },
         total: 1,

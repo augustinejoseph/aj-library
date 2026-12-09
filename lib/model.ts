@@ -13,6 +13,7 @@ export type Section = {
   height: number;
   paragraphs: Paragraph[];
   warnings: string[];
+  coveredSections?: string[];
 };
 export type Source = {
   version: string;
@@ -29,6 +30,8 @@ export type Card = {
   sources: string[];
 };
 export type SectionCards = {
+  summary?: string;
+  bookSummary?: string;
   sectionId: string;
   coveredSections?: string[];
   cards: Card[];
@@ -68,26 +71,29 @@ export function validateCards(
   return {
     ...result,
     sectionId: section.id,
+    ...(section.coveredSections
+      ? { coveredSections: section.coveredSections }
+      : {}),
     cards: result.cards.map((card, i) => ({
       ...card,
       id: `${section.id}-${part}-${i}`,
     })),
   };
 }
-export function parts(section: Section): Section[] {
+export function parts(section: Section, limit = 16000): Section[] {
   const chunks: Section[] = [];
   let paragraphs: Paragraph[] = [];
   let length = 0;
   for (const paragraph of section.paragraphs) {
-    if (length + paragraph.text.length > 16000 && paragraphs.length) {
+    if (length + paragraph.text.length > limit && paragraphs.length) {
       chunks.push({ ...section, paragraphs });
       paragraphs = [];
       length = 0;
     }
     // Split oversized paragraphs without changing their source identity.
-    for (let i = 0; i < Math.max(1, paragraph.text.length); i += 16000) {
-      const text = paragraph.text.slice(i, i + 16000);
-      if (length + text.length > 16000 && paragraphs.length) {
+    for (let i = 0; i < Math.max(1, paragraph.text.length); i += limit) {
+      const text = paragraph.text.slice(i, i + limit);
+      if (length + text.length > limit && paragraphs.length) {
         chunks.push({ ...section, paragraphs });
         paragraphs = [];
         length = 0;
@@ -266,7 +272,10 @@ export function consolidate(
       chapters.set(chapter, out);
     }
     out.coveredSections = [
-      ...new Set([...out.coveredSections!, group.sectionId]),
+      ...new Set([
+        ...out.coveredSections!,
+        ...(group.coveredSections || [group.sectionId]),
+      ]),
     ];
     out.categories = [...new Set([...out.categories, ...group.categories])];
     out.gaps = [...new Set([...out.gaps, ...group.gaps])];

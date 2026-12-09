@@ -5,7 +5,9 @@ import { db } from "./db";
 import { attempts, results, runs, resultCards } from "./schema";
 import { runRecord, sourceFor, publishRun } from "./jobs";
 import { tasks, prompt, systemPrompt } from "./ai";
-import { validateCards } from "./model";
+import { validateCards, generatedSchema } from "./model";
+import { groqCompletion, unknownUsage, AIPaused } from "./groq";
+import { MAX_OUTPUT_TOKENS } from "./ai";
 export async function prepareStep(id: string) {
   const run = await runRecord(id);
   if (run.status === "cancelled" || run.status === "done") return 0;
@@ -25,12 +27,7 @@ export async function generateStep(id: string, part: number) {
   await db()
     .insert(attempts)
     .values({ id: attemptId, runId: id, part, status: "requesting" });
-  let accounting: {
-    providerId: string | null;
-    input: number | null;
-    output: number | null;
-    cost: string | null;
-  } = { providerId: null, input: null, output: null, cost: null };
+  let accounting = unknownUsage();
   try {
     const outcome = await db().transaction(async (tx) => {
       await tx.execute(
@@ -46,54 +43,19 @@ export async function generateStep(id: string, part: number) {
       const source = await sourceFor(run.bookId);
       if (source.version !== run.sourceVersion)
         throw new Error("Source changed; start a new generation");
-      const section = tasks(source)[part];
+      const section = tasks(source, run.promptVersion)[part];
       if (!section) throw new Error("Source section missing");
-      if (!process.env.OPENROUTER_API_KEY)
-        throw new Error("Configure OPENROUTER_API_KEY");
-      const response = await fetch(
-        "https://openrouter.ai/api/v1/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: run.model,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: prompt(section) },
-            ],
-            response_format: { type: "json_object" },
-            max_tokens: 6000,
-            temperature: 0.2,
-            usage: { include: true },
-          }),
-          signal: AbortSignal.timeout(45000),
+      const body = await groqCompletion(
+        run.model,
+        systemPrompt,
+        prompt(section),
+        generatedSchema,
+        MAX_OUTPUT_TOKENS,
+        (usage) => {
+          accounting = usage;
         },
       );
-      if (!response.ok)
-        throw new Error(`AI provider failed (${response.status})`);
-      const body = await response.json(),
-        usage = body.usage;
-      accounting = {
-        providerId: body.id || null,
-        input: Number.isSafeInteger(usage?.prompt_tokens)
-          ? usage.prompt_tokens
-          : null,
-        output: Number.isSafeInteger(usage?.completion_tokens)
-          ? usage.completion_tokens
-          : null,
-        cost:
-          typeof usage?.cost === "number" && Number.isFinite(usage.cost)
-            ? String(usage.cost)
-            : null,
-      };
-      const data = validateCards(
-        JSON.parse(body.choices?.[0]?.message?.content || "null"),
-        section,
-        part,
-      );
+      const data = validateCards(body, section, part);
       await tx
         .insert(results)
         .values({
@@ -106,16 +68,14 @@ export async function generateStep(id: string, part: number) {
         })
         .onConflictDoNothing();
       if (data.cards.length)
-        await tx
-          .insert(resultCards)
-          .values(
-            data.cards.map((card, ordinal) => ({
-              ...card,
-              runId: id,
-              part,
-              ordinal,
-            })),
-          );
+        await tx.insert(resultCards).values(
+          data.cards.map((card, ordinal) => ({
+            ...card,
+            runId: id,
+            part,
+            ordinal,
+          })),
+        );
       await tx
         .update(attempts)
         .set({ ...accounting, status: "done" })
@@ -132,6 +92,10 @@ export async function generateStep(id: string, part: number) {
       await db().delete(attempts).where(eq(attempts.id, attemptId));
     return outcome !== "cancelled";
   } catch (error) {
+    if (error instanceof AIPaused && !error.requested) {
+      await db().delete(attempts).where(eq(attempts.id, attemptId));
+      throw error;
+    }
     await db()
       .update(attempts)
       .set({ ...accounting, status: "failed", error: String(error) })

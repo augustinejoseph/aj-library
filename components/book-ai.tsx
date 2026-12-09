@@ -149,6 +149,16 @@ export function BookAI({
             max={Math.max(1, activeRun.total)}
           />
           <p className="muted">{activeRun.model}</p>
+          {activeRun.completed >= activeRun.total && (
+            <p>Preparing chapter and book summaries…</p>
+          )}
+          {activeRun.resumeAt && (
+            <p role="status">
+              Quota pause · resumes after{" "}
+              {new Date(activeRun.resumeAt).toLocaleString()} while the app is
+              open.
+            </p>
+          )}
           <button
             disabled={!online || busy}
             onClick={() =>
@@ -165,7 +175,7 @@ export function BookAI({
           </button>
         </div>
       )}
-      {latest?.error && (
+      {latest?.error && !activeRun?.resumeAt && (
         <p className="error" role="alert">
           {latest.error}
         </p>
@@ -271,7 +281,7 @@ export function BookAI({
                 <dd>≈ {quote.estimate.output.toLocaleString()}</dd>
               </div>
               <div>
-                <dt>Estimated cost</dt>
+                <dt>Groq free plan</dt>
                 <dd>US${quote.estimate.cost.toFixed(4)}</dd>
               </div>
               <div>
@@ -280,9 +290,11 @@ export function BookAI({
               </div>
             </dl>
             <p className="muted">
-              Approximate token and cost estimates. Actual output and retries
-              can increase cost. Vercel, database, and storage charges are
-              separate. Estimate expires in 15 minutes.
+              Approximate tokens include summaries. Free-plan quotas still
+              apply; generation pauses and resumes when quota is available. Use
+              a Groq free account; these estimates do not cover paid plans.
+              Vercel, database, and storage charges are separate. Estimate
+              expires in 15 minutes.
             </p>
             <button
               className="primary"

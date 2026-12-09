@@ -12,6 +12,9 @@ import {
 } from "./jobs";
 import { storage } from "./storage";
 import { prepareStep, generateStep } from "./generation";
+import { AIPaused } from "./groq";
+import { generateSummaryStep } from "./summaries";
+import { PROMPT_VERSION } from "./ai";
 
 // A lease survives an interrupted request; completed work always lives in DB/R2.
 export async function processBook(id: string, importOnly = false) {
@@ -80,6 +83,17 @@ export async function processBook(id: string, importOnly = false) {
         .limit(1);
       if (!run) break;
       runId = run.id;
+      if (run.resumeAt && run.resumeAt > new Date())
+        return { busy: false, resumeAt: run.resumeAt.toISOString() };
+      if (run.promptVersion !== PROMPT_VERSION)
+        throw new Error(
+          "This unfinished run uses OpenRouter. Cancel it and generate a new Groq version.",
+        );
+      if (run.resumeAt)
+        await db()
+          .update(runs)
+          .set({ resumeAt: null, error: null })
+          .where(eq(runs.id, run.id));
       await prepareStep(run.id);
       const done = await db()
         .select({ part: results.part })
@@ -89,6 +103,7 @@ export async function processBook(id: string, importOnly = false) {
       let next = 0;
       while (next < run.total && completed.has(next)) next++;
       if (next >= run.total) {
+        if (!(await generateSummaryStep(run.id))) continue;
         await publishRun(run.id);
         runId = undefined;
         continue;
@@ -97,6 +112,15 @@ export async function processBook(id: string, importOnly = false) {
     }
     return { busy: false };
   } catch (error) {
+    if (error instanceof AIPaused && runId) {
+      await db()
+        .update(runs)
+        .set({ resumeAt: error.resumeAt, error: error.message })
+        .where(
+          and(eq(runs.id, runId), inArray(runs.status, ["queued", "running"])),
+        );
+      return { busy: false, resumeAt: error.resumeAt.toISOString() };
+    }
     const message =
       error instanceof Error ? error.message : "Processing failed";
     if (runId) await failRun(runId, message);

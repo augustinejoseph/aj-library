@@ -4,6 +4,7 @@ const schema = z.object({
   bookId: z.string().uuid(),
   model: z.string(),
   sourceVersion: z.string(),
+  promptVersion: z.string().optional(),
   pricing: z.object({
     prompt: z.number().nonnegative(),
     completion: z.number().nonnegative(),

@@ -300,10 +300,23 @@ export function LibraryApp() {
         if (document.hidden) return;
         for (const id of clientJobIds.split("|")) {
           if (stopped) break;
-          const result = await api<{ busy: boolean }>(`books/${id}/process`, {
-            method: "POST",
-          });
-          delay = result.busy ? 5000 : 1000;
+          const result = await api<{ busy: boolean; resumeAt?: string }>(
+            `books/${id}/process`,
+            {
+              method: "POST",
+            },
+          );
+          delay = result.resumeAt
+            ? Math.max(
+                1000,
+                Math.min(
+                  60000,
+                  new Date(result.resumeAt).getTime() - Date.now(),
+                ),
+              )
+            : result.busy
+              ? 5000
+              : 1000;
           if (!stopped) await refresh();
         }
       } catch (error) {
@@ -1009,8 +1022,8 @@ export function LibraryApp() {
             <h2 id="settings-title">Settings</h2>
             <p className="muted">
               Choose your default provider and model. Requests use the
-              configured OpenRouter API key. You can change the model before
-              each generation.
+              configured Groq API key. You can change the model before each
+              generation.
             </p>
             <div className="theme-setting">
               <span>Reading theme</span>

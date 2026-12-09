@@ -9,6 +9,7 @@ import {
   sourceParagraphs,
   extractionBatches,
   resultCards,
+  summaries,
 } from "./schema";
 import { storage } from "./storage";
 import {
@@ -232,10 +233,22 @@ export async function completedResults(id: string) {
 export async function versionData(id: string) {
   const run = await runRecord(id);
   if (run.status !== "done") throw new Error("Card version is not complete");
-  return consolidate(
+  const groups = consolidate(
     (await completedResults(id)).map((r) => r.data),
     await sourceFor(run.bookId),
   );
+  const saved = new Map(
+    (await db().select().from(summaries).where(eq(summaries.runId, id))).map(
+      (s) => [s.key, s.summary],
+    ),
+  );
+  return groups.map((group, i) => ({
+    ...group,
+    ...(saved.has(`chapter:${i}`)
+      ? { summary: saved.get(`chapter:${i}`) }
+      : {}),
+    ...(i === 0 && saved.has("book") ? { bookSummary: saved.get("book") } : {}),
+  }));
 }
 export async function publishRun(id: string) {
   const run = await runRecord(id);
@@ -255,7 +268,12 @@ export async function publishRun(id: string) {
     if (current.status === "cancelled") return;
     await tx
       .update(runs)
-      .set({ status: "done", completed: data.length, error: null })
+      .set({
+        status: "done",
+        completed: data.length,
+        error: null,
+        resumeAt: null,
+      })
       .where(eq(runs.id, id));
     await tx.update(books).set({ suggestions }).where(eq(books.id, run.bookId));
   });

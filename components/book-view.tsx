@@ -1129,6 +1129,12 @@ export function BookView({
                 Cards explain extracted text and may miss nuance. Visuals and
                 extraction gaps require source inspection.
               </p>
+              {cards[0]?.bookSummary && (
+                <section className="chapter-cards" aria-label="Book summary">
+                  <h3>Book summary</h3>
+                  <p>{cards[0].bookSummary}</p>
+                </section>
+              )}
               {!version ? (
                 <div className="empty-state">
                   <Layers size={35} />
@@ -1154,6 +1160,9 @@ export function BookView({
                       }{" "}
                       · {group.sectionId}
                     </h3>
+                    {group.summary && (
+                      <p className="coverage-warning">{group.summary}</p>
+                    )}
                     {group.gaps.map((gap, j) => (
                       <p className="coverage-warning" key={j}>
                         {gap}
