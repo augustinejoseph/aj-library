@@ -4,7 +4,7 @@ import { type Theme } from "./theme-picker";
 import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import { ReaderCanvas } from "./reader-canvas";
 import { ModelPicker } from "./model-picker";
 import {
@@ -74,11 +74,9 @@ export function BookView({
   mobile,
   theme,
   onThemeChange,
-  immersive = false,
   keepAwake,
   onKeepAwakeChange,
 }: {
-  immersive?: boolean;
   book: CachedBook;
   keepAwake: boolean;
   onKeepAwakeChange: (value: boolean) => void;
@@ -98,13 +96,13 @@ export function BookView({
 }) {
   const [cacheProgress, setCacheProgress] = useState<number | null>(null);
   const [cacheRetry, setCacheRetry] = useState(0);
-  const [controls, setControls] = useState(!immersive);
+  const controls = tab !== "read";
   const [textColor, setTextColor] = useState("");
   const [readingFont, setReadingFont] = useState("Georgia, serif");
   const [lineSpacing, setLineSpacing] = useState("1.6");
   const [paragraphSpacing, setParagraphSpacing] = useState("0.8");
   const [letterSpacing, setLetterSpacing] = useState("0");
-  const readerFullscreen = useRef(immersive);
+  const readerFullscreen = useRef(tab === "read");
   const [wakeSupported, setWakeSupported] = useState(false);
   const [wakeStatus, setWakeStatus] = useState("");
   useEffect(() => {
@@ -155,6 +153,7 @@ export function BookView({
   }, [keepAwake, controls, tab, book.id]);
 
   useEffect(() => {
+    readerFullscreen.current = tab === "read";
     let backgrounded = document.visibilityState === "hidden";
     const trackVisibility = () => {
       if (document.visibilityState === "hidden") backgrounded = true;
@@ -173,7 +172,7 @@ export function BookView({
         // App switching drops native fullscreen; keep the immersive reader.
         if (backgrounded || document.visibilityState === "hidden") return;
         readerFullscreen.current = false;
-        changeControls(true);
+        navigateUrl(backHref);
       }
     };
     document.addEventListener("visibilitychange", trackVisibility);
@@ -187,31 +186,13 @@ export function BookView({
         void document.exitFullscreen().catch(() => {});
       readerFullscreen.current = false;
     };
-  }, [book.id, tab]);
-
-  function changeControls(visible: boolean) {
-    if (
-      document.startViewTransition &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      document.startViewTransition(() => flushSync(() => setControls(visible)));
-    } else setControls(visible);
-  }
+  }, [book.id, tab, backHref]);
 
   function toggleControls() {
-    changeControls(!controls);
-    if (controls && document.fullscreenEnabled && !document.fullscreenElement) {
-      readerFullscreen.current = true;
-      void document.documentElement
-        .requestFullscreen({ navigationUI: "hide" })
-        .catch(() => {
-          readerFullscreen.current = false;
-        });
-    } else if (!controls) {
-      readerFullscreen.current = false;
-      if (document.fullscreenElement)
-        void document.exitFullscreen().catch(() => {});
-    }
+    readerFullscreen.current = false;
+    if (document.fullscreenElement)
+      void document.exitFullscreen().catch(() => {});
+    navigateUrl(backHref);
   }
   const [fromEnd, setFromEnd] = useState(false);
   const [resetRevision, setResetRevision] = useState(0);

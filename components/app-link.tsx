@@ -19,6 +19,14 @@ export function AppLink({
         )
           return;
         event.preventDefault();
+        if (
+          /^\/books\/[^/]+\/read(?:\?|$)/.test(href) &&
+          document.fullscreenEnabled &&
+          !document.fullscreenElement
+        )
+          void document.documentElement
+            .requestFullscreen({ navigationUI: "hide" })
+            .catch(() => {});
         navigate(href);
       }}
     >

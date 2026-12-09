@@ -2290,3 +2290,41 @@ test("app switching preserves immersive reading and the next tap restores fullsc
     /reader-immersive/,
   );
 });
+
+test("reading progress markers and fullscreen exit preserve the opening page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/?filter=unread");
+  const card = page.locator(".book-card").first();
+  await expect(card.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
+  await expect(card.locator(".progress-marker")).toHaveCSS("left", "0px");
+  await expect(card.locator(".book-description small .status")).toBeVisible();
+  await dismissSidebar(page);
+  await card
+    .getByRole("link", { name: "Read The Practice of Learning", exact: true })
+    .click();
+  await expect(page.locator(".reader-immersive")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Exit fullscreen", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/\?filter=unread$/);
+  await expect(page.locator(".book-detail")).toHaveCount(0);
+  await dismissSidebar(page);
+  await page
+    .getByRole("link", { name: "The Practice of Learning", exact: true })
+    .click();
+  const detailsUrl = page.url();
+  await expect(
+    page.locator(".document-details .progress-marker"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Read book", exact: true }).click();
+  await expect(page.locator(".reader-immersive")).toBeVisible();
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page).toHaveURL(detailsUrl);
+  await expect(page.locator(".book-detail")).toHaveCount(0);
+});

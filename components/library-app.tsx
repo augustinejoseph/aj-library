@@ -754,7 +754,7 @@ export function LibraryApp() {
               book={chosen}
               online={online}
               status={bookStatus(chosen)}
-              href={`${bookPath(chosen.id)}?immersive=1`}
+              href={`${bookPath(chosen.id)}?immersive=1&from=details${suffix ? `&${libraryQuery}` : ""}`}
               details
               onBookmark={() => bookmarkBook(chosen)}
               onDelete={() => deleteBook(chosen)}
@@ -762,7 +762,7 @@ export function LibraryApp() {
             />
             <AppLink
               className="primary document-read"
-              href={`${bookPath(chosen.id)}?immersive=1`}
+              href={`${bookPath(chosen.id)}?immersive=1&from=details${suffix ? `&${libraryQuery}` : ""}`}
             >
               Read book
             </AppLink>
@@ -803,8 +803,11 @@ export function LibraryApp() {
           </section>
         ) : chosen ? (
           <BookView
-            immersive={params.get("immersive") === "1"}
-            backHref={libraryHref}
+            backHref={
+              params.get("from") === "details"
+                ? `${bookPath(chosen.id, "details")}${suffix}`
+                : libraryHref
+            }
             mobile={isMobile}
             theme={theme}
             onThemeChange={changeTheme}
@@ -1002,7 +1005,10 @@ function BookTile({
   status: string;
   href: string;
 }) {
-  const readHref = `${bookPath(book.id)}${href.includes("?") ? `?${href.split("?")[1]}&immersive=1` : "?immersive=1"}`;
+  const readParams = new URLSearchParams(href.split("?")[1]);
+  readParams.set("immersive", "1");
+  if (details) readParams.set("from", "details");
+  const readHref = `${bookPath(book.id)}?${readParams}`;
   const [cover, setCover] = useState("");
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -1123,13 +1129,13 @@ function BookTile({
             {book.size >= 1048576
               ? `${(book.size / 1048576).toFixed(1)} MB`
               : `${Math.max(1, Math.round(book.size / 1024))} kB`}
+            <span className={`status ${status}`}>
+              {book.status === "ready" ? status : book.status}
+            </span>
           </small>
         </AppLink>
       </div>
       <div className="book-meta">
-        <span className={`status ${status}`}>
-          {book.status === "ready" ? status : book.status}
-        </span>
         <div className="book-card-actions">
           {book.cached && (
             <span role="img" aria-label="Saved offline" title="Saved offline">
@@ -1159,15 +1165,19 @@ function BookTile({
           </button>
         </div>
       </div>
-      <div
-        className="progress-track"
-        role="progressbar"
-        aria-label={`Reading progress for ${book.title}`}
-        aria-valuenow={progress}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <span style={{ width: `${progress}%` }} />
+      <div className="book-progress">
+        <div
+          className="progress-track"
+          role="progressbar"
+          aria-label={`Reading progress for ${book.title}`}
+          aria-valuenow={progress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <span className="progress-fill" style={{ width: `${progress}%` }} />
+          <i className="progress-marker" style={{ left: `${progress}%` }} />
+        </div>
+        <span className="progress-percentage">{progress}%</span>
       </div>
       <dialog
         ref={deleteDialog}

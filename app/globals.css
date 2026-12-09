@@ -3721,22 +3721,78 @@ progress {
   grid-row: 3;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
   z-index: 1;
 }
-.book-card .progress-track {
+.book-card .book-description small {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.book-card .book-description .status {
+  margin-left: 4px;
+}
+.book-card .book-progress {
   grid-column: 2;
   grid-row: 2;
-  margin: 16px 0 0;
-  background: var(--line);
-  height: 3px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  min-width: 0;
   z-index: 1;
+}
+.book-card .progress-track {
+  position: relative;
+  flex: 1;
+  margin: 0 4px;
+  background: var(--line);
+  height: 2px;
+  overflow: visible;
   pointer-events: none;
 }
-.book-card .progress-track span {
+.book-card .progress-track .progress-fill {
+  display: block;
+  height: 100%;
   background: var(--green);
+}
+.book-card .progress-track::before,
+.book-card .progress-track::after,
+.book-card .progress-marker {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  transform: translate(-50%, -50%);
+}
+.book-card .progress-track::before {
+  left: 0;
+}
+.book-card .progress-track::after {
+  left: 100%;
+}
+.book-card .progress-marker {
+  width: 9px;
+  height: 9px;
+  background: var(--green);
+  z-index: 1;
+}
+.progress-percentage {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.book-card .book-card-actions {
+  gap: 14px;
+}
+.book-card .book-card-actions svg {
+  stroke-width: 1.5;
 }
 .book-card-actions button {
   width: 36px;
