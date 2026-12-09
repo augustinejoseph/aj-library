@@ -24,7 +24,9 @@ import {
   Settings,
   ChevronLeft,
   PanelLeftClose,
-  PanelLeftOpen,
+  Menu,
+  Clock,
+  CheckCheck,
 } from "lucide-react";
 import {
   api,
@@ -575,7 +577,7 @@ export function LibraryApp() {
             }}
           >
             <BookOpen size={18} />
-            Currently reading
+            Reading now
           </button>
           <button
             className={filter === "saved" ? "active" : ""}
@@ -585,6 +587,18 @@ export function LibraryApp() {
           >
             <Bookmark size={18} />
             Bookmarked
+          </button>
+          <button
+            className={filter === "unread" ? "active" : ""}
+            onClick={() => setFilter("unread")}
+          >
+            <Clock size={18} /> To read
+          </button>
+          <button
+            className={filter === "finished" ? "active" : ""}
+            onClick={() => setFilter("finished")}
+          >
+            <CheckCheck size={18} /> Have read
           </button>
         </nav>
         {categories.length > 0 && (
@@ -636,11 +650,7 @@ export function LibraryApp() {
             aria-controls="library-sidebar"
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen size={20} />
-            ) : (
-              <PanelLeftClose size={20} />
-            )}
+            <Menu size={24} />
           </button>
           {isMobile && selected && (
             <AppLink
@@ -651,6 +661,19 @@ export function LibraryApp() {
               <ChevronLeft size={17} />
               Back to library
             </AppLink>
+          )}
+          {!selected && (
+            <h1 className="library-title">
+              {
+                {
+                  all: "Books & documents",
+                  reading: "Reading now",
+                  saved: "Bookmarked",
+                  unread: "To read",
+                  finished: "Have read",
+                }[filter]
+              }
+            </h1>
           )}
           <nav className="breadcrumbs" aria-label="Breadcrumb">
             {chosen && (
@@ -848,11 +871,13 @@ export function LibraryApp() {
                   if (online && !busy) void upload(e.dataTransfer.files[0]);
                 }}
               >
-                <span>
-                  <Plus size={28} />
+                <span className="upload-icon" aria-hidden="true">
+                  <Plus size={22} />
                 </span>
-                <strong>Add a book</strong>
-                <small>PDF, EPUB, or MOBI · up to 100 MiB</small>
+                <span className="upload-copy">
+                  <strong>Add a book</strong>
+                  <small>PDF, EPUB or MOBI · up to 100 MiB</small>
+                </span>
               </button>
             </div>
           </section>
@@ -1034,8 +1059,16 @@ function BookTile({
           )}
           <span className="format">{book.format.toUpperCase()}</span>
         </div>
-        <h3>{book.title}</h3>
-        <p>{book.author}</p>
+        <div className="book-description">
+          <h3>{book.title}</h3>
+          <p>{book.author || "Unknown author"}</p>
+          <small>
+            {book.format.toUpperCase()} ·{" "}
+            {book.size >= 1048576
+              ? `${(book.size / 1048576).toFixed(1)} MB`
+              : `${Math.max(1, Math.round(book.size / 1024))} kB`}
+          </small>
+        </div>
       </AppLink>
       <div className="book-meta">
         <span className={`status ${status}`}>
@@ -1072,7 +1105,11 @@ function BookTile({
       </div>
       <div
         className="progress-track"
-        style={{ visibility: progress > 0 ? "visible" : "hidden" }}
+        role="progressbar"
+        aria-label={`Reading progress for ${book.title}`}
+        aria-valuenow={progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
       >
         <span style={{ width: `${progress}%` }} />
       </div>

@@ -31,6 +31,24 @@ async function showReaderPill(page: import("@playwright/test").Page) {
   )
     await page.locator(".reader-viewport").click();
 }
+async function openReaderSetting(
+  page: import("@playwright/test").Page,
+  label: string,
+) {
+  const menu = page.locator(".reader-typography");
+  if (!(await menu.evaluate((element: HTMLDetailsElement) => element.open)))
+    await menu.locator(":scope > summary").click();
+  const nested = menu.locator("details[open] > summary");
+  if (await nested.count()) await menu.locator(":scope > summary").click();
+  await menu.getByRole("button", { name: label, exact: true }).click();
+}
+async function closeReaderSettings(page: import("@playwright/test").Page) {
+  const menu = page.locator(".reader-typography");
+  const nested = menu.locator("details[open] > summary");
+  if (await nested.count()) await menu.locator(":scope > summary").click();
+  if (await menu.evaluate((element: HTMLDetailsElement) => element.open))
+    await menu.locator(":scope > summary").click();
+}
 const id = "11111111-1111-4111-8111-111111111111",
   version = "22222222-2222-4222-8222-222222222222";
 const source = {
@@ -295,7 +313,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   ).toBeVisible();
   await toggleActions(page);
   await expect(
-    page.getByRole("button", { name: "Text size", exact: true }),
+    page.getByRole("button", { name: "Reader settings", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -372,10 +390,16 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
     ),
   ).toBe(true);
   await page.getByRole("button", { name: "Next page", exact: true }).click();
-  await expect(page.locator(".canvas-navigation > span")).toContainText("2 of");
+  await expect(page.locator(".canvas-navigation > span")).toHaveAttribute(
+    "data-screen-page",
+    "2",
+  );
   await reader.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".canvas-navigation > span")).toContainText("3 of");
+  await expect(page.locator(".canvas-navigation > span")).toHaveAttribute(
+    "data-screen-page",
+    "3",
+  );
   await page.locator(".reader-viewport").dblclick();
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
   await expect(page.locator(".topbar")).toBeHidden();
@@ -396,7 +420,10 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   ).toBeVisible();
   await reader.hover();
   await page.mouse.wheel(0, 120);
-  await expect(page.locator(".canvas-navigation > span")).toContainText("4 of");
+  await expect(page.locator(".canvas-navigation > span")).toHaveAttribute(
+    "data-screen-page",
+    "4",
+  );
   await page.screenshot({
     path: "/tmp/aj-library-fixed-reader.png",
     fullPage: true,
@@ -421,7 +448,10 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
       new TouchEvent("touchend", { bubbles: true, changedTouches: [end] }),
     );
   });
-  await expect(page.locator(".canvas-navigation > span")).toContainText("5 of");
+  await expect(page.locator(".canvas-navigation > span")).toHaveAttribute(
+    "data-screen-page",
+    "5",
+  );
   await page.getByRole("button", { name: "Contents", exact: true }).click();
   await page.getByRole("button", { name: "Next section", exact: true }).click();
   await expect(page.locator(".reflow")).toContainText(
@@ -436,14 +466,18 @@ test("fixed reader paginates long text and reveals navigation on tap", async ({
   );
   await expect(page.locator(".reader-sections input")).toHaveCount(0);
   await page.getByRole("button", { name: "Contents", exact: true }).click();
-  const label = await page.locator(".canvas-navigation > span").innerText();
-  const pages = label.match(/(\d+) of (\d+)/)!;
-  expect(pages[1]).toBe(pages[2]);
+  const label = page.locator(".canvas-navigation > span");
+  expect(await label.getAttribute("data-screen-page")).toBe(
+    await label.getAttribute("data-screen-count"),
+  );
   await toggleActions(page);
   await page
     .getByRole("button", { name: "Reset progress", exact: true })
     .click();
-  await expect(page.locator(".canvas-navigation > span")).toContainText("1 of");
+  await expect(page.locator(".canvas-navigation > span")).toHaveAttribute(
+    "data-screen-page",
+    "1",
+  );
 });
 
 test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", async ({
@@ -461,12 +495,13 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   await contents.locator("summary").click();
   await page.locator(".canvas-navigation > span").click();
   await expect(contents).not.toHaveAttribute("open", "");
-  await page.getByRole("button", { name: "Text size", exact: true }).click();
+  await openReaderSetting(page, "Text size");
   await page.getByRole("button", { name: "Large", exact: true }).click();
   await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
   await expect(
     page.getByRole("button", { name: "Text size", exact: true }),
-  ).toHaveAttribute("aria-expanded", "false");
+  ).toHaveAttribute("aria-expanded", "true");
+  await closeReaderSettings(page);
   const bookmark = page.getByRole("button", { name: "Bookmark", exact: true });
   await expect(bookmark).toHaveCSS("color", "rgb(138, 150, 144)");
   await toggleActions(page);
@@ -855,22 +890,17 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
   });
   await expect(settings).toBeVisible();
   await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
-  await settings
-    .getByRole("button", { name: "Text color", exact: true })
-    .click();
+  await openReaderSetting(page, "Text color");
   await settings.getByRole("button", { name: "Sepia", exact: true }).click();
   await expect(page.locator(".reflow")).toHaveCSS("color", "rgb(112, 83, 52)");
-  await settings
-    .getByRole("button", { name: "Background color", exact: true })
-    .click();
+  await openReaderSetting(page, "Background color");
   await settings.getByRole("button", { name: "Paper", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
-  await settings
-    .getByRole("button", { name: "Text size", exact: true })
-    .click();
+  await openReaderSetting(page, "Text size");
   await settings.getByRole("button", { name: "Large", exact: true }).click();
   await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
   await expect(settings).toBeVisible();
+  await closeReaderSettings(page);
   await settings
     .getByRole("button", { name: "Exit fullscreen", exact: true })
     .click();
@@ -912,7 +942,7 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
     .toBe(true);
   await showReaderPill(page);
   await settings
-    .getByRole("button", { name: "Typography", exact: true })
+    .getByRole("button", { name: "Reader settings", exact: true })
     .click();
   for (const font of [
     "Literata",
@@ -924,9 +954,7 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
     "Noto Serif",
     "Roboto",
   ]) {
-    await settings
-      .getByRole("button", { name: "Reading font", exact: true })
-      .click();
+    await openReaderSetting(page, "Reading font");
     await settings.getByRole("button", { name: font, exact: true }).click();
     expect(
       await page.evaluate(async (font) => {
@@ -943,7 +971,7 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
     ["Paragraph spacing", "Large"],
     ["Letter spacing", "Wide"],
   ]) {
-    await settings.getByRole("button", { name: label, exact: true }).click();
+    await openReaderSetting(page, label);
     await settings
       .locator(".typography-options")
       .getByRole("button", { name: option, exact: true })
@@ -954,6 +982,7 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
     name: "Line spacing",
     exact: true,
   });
+  await page.keyboard.press("Escape");
   await spacingControl.focus();
   await page.keyboard.press("Space");
   await expect(spacingControl).toHaveAttribute("aria-expanded", "true");
@@ -979,19 +1008,13 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
     path: "/tmp/aj-library-typography-options.png",
     animations: "disabled",
   });
-  await settings
-    .getByRole("button", { name: "Reading font", exact: true })
-    .click();
+  await openReaderSetting(page, "Reading font");
   await page.screenshot({
     path: "/tmp/aj-library-font-options.png",
     animations: "disabled",
   });
-  await settings
-    .getByRole("button", { name: "Reading font", exact: true })
-    .click();
-  await settings
-    .getByRole("button", { name: "Typography", exact: true })
-    .click();
+  await openReaderSetting(page, "Reading font");
+  await closeReaderSettings(page);
   await page.screenshot({
     path: "/tmp/aj-library-reflow.png",
     animations: "disabled",
@@ -1015,12 +1038,10 @@ test("reader themes persist app-wide and fullscreen fills a tablet", async ({
     page.getByRole("button", { name: "Book view", exact: true }),
   ).toHaveText("Read book");
   await expect(
-    page.getByRole("button", { name: "Text size", exact: true }),
+    page.getByRole("button", { name: "Reader settings", exact: true }),
   ).toHaveText("");
   for (const mode of ["Dark", "Paper", "White", "AMOLED"]) {
-    await page
-      .getByRole("button", { name: "Background color", exact: true })
-      .click();
+    await openReaderSetting(page, "Background color");
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute(
       "data-theme",
@@ -1266,9 +1287,7 @@ test("PDF rendering survives an offline reload after saving the book", async ({
     ["AMOLED", [0, 0, 0]],
     ["White", [255, 255, 255]],
   ] as const) {
-    await page
-      .getByRole("button", { name: "Background color", exact: true })
-      .click();
+    await openReaderSetting(page, "Background color");
     await page.getByRole("button", { name: mode, exact: true }).click();
     await expect
       .poll(async () => {
@@ -1322,10 +1341,7 @@ for (const width of [390, 1280]) {
       "Contents",
       "Previous page",
       "Next page",
-      "Text color",
-      "Background color",
-      "Text size",
-      "Typography",
+      "Reader settings",
       "Hide reader controls",
     ];
     await expect.poll(order).toEqual(expected);
@@ -1354,11 +1370,9 @@ for (const width of [390, 1280]) {
       await expect(pill.locator(".reader-sections input")).toHaveCount(0);
       await pill.getByRole("button", { name: "Contents", exact: true }).click();
       await pill
-        .getByRole("button", { name: "Typography", exact: true })
+        .getByRole("button", { name: "Reader settings", exact: true })
         .click();
-      await pill
-        .getByRole("button", { name: "Reading font", exact: true })
-        .click();
+      await openReaderSetting(page, "Reading font");
       await expect(
         pill.getByRole("button", { name: "Literata", exact: true }),
       ).toBeVisible();
@@ -1378,13 +1392,14 @@ for (const width of [390, 1280]) {
         });
       expect(containment).toEqual({
         inside: true,
-        overflow: "auto",
-        position: "static",
+        overflow: fullscreen ? "visible" : "auto",
+        position: fullscreen ? "absolute" : "static",
         width: true,
       });
       await pill.getByRole("button", { name: "Literata", exact: true }).click();
+      await page.keyboard.press("Escape");
       await pill
-        .getByRole("button", { name: "Typography", exact: true })
+        .getByRole("button", { name: "Reader settings", exact: true })
         .click();
     }
   });
@@ -1435,10 +1450,9 @@ for (const width of [390, 834, 1280]) {
           .getByRole("button", { name: "Hide reader controls" })
           .click();
       for (const theme of ["White", "Paper", "Dark", "AMOLED"]) {
-        await pill
-          .getByRole("button", { name: "Background color", exact: true })
-          .click();
+        await openReaderSetting(page, "Background color");
         await pill.getByRole("button", { name: theme, exact: true }).click();
+        await closeReaderSettings(page);
         await pill
           .getByRole("button", { name: "Contents", exact: true })
           .click();
@@ -1454,7 +1468,7 @@ for (const width of [390, 834, 1280]) {
             '[aria-label="Background color options"] button[aria-pressed="true"]',
           )!;
           const restingTrigger = element.querySelector(
-            '[aria-label="Text color"]',
+            '[aria-label="Reader settings"]',
           )!;
           return {
             option: getComputedStyle(themeChoice).backgroundColor,
@@ -1495,11 +1509,9 @@ for (const width of [390, 834, 1280]) {
           .getByRole("button", { name: "Contents", exact: true })
           .click();
         await pill
-          .getByRole("button", { name: "Typography", exact: true })
+          .getByRole("button", { name: "Reader settings", exact: true })
           .click();
-        await pill
-          .getByRole("button", { name: "Reading font", exact: true })
-          .click();
+        await openReaderSetting(page, "Reading font");
         await expect(
           pill.getByRole("button", { name: "Literata", exact: true }),
         ).toBeInViewport();
@@ -1520,9 +1532,7 @@ for (const width of [390, 834, 1280]) {
         await pill
           .getByRole("button", { name: "Literata", exact: true })
           .click();
-        await pill
-          .getByRole("button", { name: "Typography", exact: true })
-          .click();
+        await closeReaderSettings(page);
       }
     }
     await page.screenshot({ path: `/tmp/aj-reader-refined-${width}.png` });
@@ -1804,7 +1814,10 @@ test("page turns start promptly and rapid turns settle on the selected page", as
   });
   expect(motion).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Next page", exact: true }).click();
-  await expect(page.locator(".canvas-navigation > span")).toContainText("3 of");
+  await expect(page.locator(".canvas-navigation > span")).toHaveAttribute(
+    "data-screen-page",
+    "3",
+  );
   await expect
     .poll(() =>
       page
@@ -2018,3 +2031,178 @@ for (const width of [390, 1280]) {
     await expect(edit).not.toBeVisible();
   });
 }
+
+test("reader settings stay open for adjustments and dismiss one level per outside click", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await openBook(page);
+  const pill = page.getByRole("group", { name: "Reading controls" });
+  const settings = pill.locator(".reader-typography");
+  await pill
+    .getByRole("button", { name: "Reader settings", exact: true })
+    .click();
+  await settings
+    .getByRole("button", { name: "Text size", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "Large", exact: true }).click();
+  await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
+  await settings.getByRole("button", { name: "Small", exact: true }).click();
+  await expect(page.locator(".reflow")).toHaveCSS("font-size", "17px");
+  await expect(settings.locator("details[open]")).toHaveCount(1);
+  await page.mouse.click(5, 180);
+  await expect(settings).toHaveAttribute("open", "");
+  await expect(settings.locator("details[open]")).toHaveCount(0);
+  await page.mouse.click(5, 180);
+  await expect(settings).not.toHaveAttribute("open", "");
+  await pill
+    .getByRole("button", { name: "Reader settings", exact: true })
+    .click();
+  await settings
+    .getByRole("button", { name: "Background color", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "Paper", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await settings.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(settings.locator("details[open]")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const before = await pill.boundingBox();
+  expect(before!.height).toBeLessThanOrEqual(58);
+  await pill.getByRole("button", { name: "Hide reader controls" }).click();
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  await expect(
+    pill.getByRole("button", { name: "Exit fullscreen" }),
+  ).toBeVisible();
+  await pill.getByRole("button", { name: "Exit fullscreen" }).click();
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+});
+
+for (const [width, height] of [
+  [390, 667],
+  [390, 844],
+  [844, 390],
+  [1280, 900],
+]) {
+  test(`fullscreen settings fit without scrolling at ${width} by ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mockLibrary(page);
+    await page.goto("/");
+    await openBook(page);
+    await page.getByRole("button", { name: "Hide reader controls" }).click();
+    await expect(page.locator(".reader-immersive")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Reader settings", exact: true })
+      .click();
+    const panel = page.locator(".typography-options");
+    const wake = panel.getByRole("checkbox");
+    await expect(wake).toBeInViewport();
+    const wakeBounds = (await wake.boundingBox())!;
+    for (const label of [
+      "Text color",
+      "Background color",
+      "Text size",
+      "Reading font",
+      "Line spacing",
+      "Paragraph spacing",
+      "Letter spacing",
+    ]) {
+      const control = panel.getByRole("button", { name: label, exact: true });
+      await expect(control).toBeInViewport();
+      expect((await control.boundingBox())!.y).toBeGreaterThan(wakeBounds.y);
+    }
+    const bounds = (await panel.boundingBox())!;
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y + bounds.height).toBeLessThan(height);
+    expect(
+      await panel.evaluate(
+        (element) => element.scrollHeight <= element.clientHeight + 1,
+      ),
+    ).toBe(true);
+    await panel
+      .getByRole("button", { name: "Reading font", exact: true })
+      .click();
+    const fonts = panel.locator('[aria-label="Reading font options"]');
+    expect(
+      await fonts.evaluate(
+        (element) => element.scrollHeight <= element.clientHeight + 1,
+      ),
+    ).toBe(true);
+    await expect(
+      fonts.getByRole("button", { name: "Literata", exact: true }),
+    ).toBeInViewport();
+    await expect(
+      fonts.getByRole("button", { name: "System sans", exact: true }),
+    ).toBeInViewport();
+    await fonts.getByRole("button", { name: "Comfortaa", exact: true }).click();
+    await expect(page.locator(".reflow")).toHaveCSS(
+      "font-family",
+      "Comfortaa, sans-serif",
+    );
+    await expect(fonts).toBeVisible();
+    await page.screenshot({
+      path: `/tmp/aj-settings-fit-${width}-${height}.png`,
+    });
+  });
+}
+
+test("pill shows document page and whole book total across sections", async ({
+  page,
+}) => {
+  const book = await mockLibrary(page);
+  book.pageCount = 533;
+  const pages = structuredClone(source);
+  pages.sections = [12, 13, 14].map((number, index) => ({
+    ...source.sections[0],
+    id: `p${index + 1}`,
+    page: number,
+  }));
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({ json: pages }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  const counter = page.locator(".canvas-navigation > span");
+  await expect(counter).toHaveText("12 of 533");
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  await page.getByRole("button", { name: "Next section", exact: true }).click();
+  await expect(counter).toHaveText("13 of 533");
+  await openReaderSetting(page, "Text size");
+  await page.getByRole("button", { name: "Extra large", exact: true }).click();
+  await expect(counter).toHaveText("13 of 533");
+});
+
+test("add book is a compact row using the active theme", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  const upload = page.locator(".upload-tile");
+  await expect(upload).toBeVisible();
+  expect((await upload.boundingBox())!.height).toBeLessThanOrEqual(100);
+  for (const theme of ["white", "paper", "dark", "amoled"]) {
+    await page
+      .locator("html")
+      .evaluate(
+        (element, value) => element.setAttribute("data-theme", value),
+        theme,
+      );
+    const colors = await upload.evaluate((element) => {
+      const probe = document.createElement("span");
+      probe.style.background = "var(--paper)";
+      element.append(probe);
+      const expected = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return { actual: getComputedStyle(element).backgroundColor, expected };
+    });
+    expect(colors.actual).toBe(colors.expected);
+  }
+  await page.screenshot({ path: "/tmp/aj-add-book-themed.png" });
+});

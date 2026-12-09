@@ -4,16 +4,13 @@ import { type Theme } from "./theme-picker";
 import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ReaderCanvas } from "./reader-canvas";
 import { ModelPicker } from "./model-picker";
 import {
   BookOpen,
   Menu,
-  Baseline,
-  PaintBucket,
-  ALargeSmall,
-  SlidersHorizontal,
+  Settings,
   Layers,
   Bookmark,
   Download,
@@ -157,7 +154,7 @@ export function BookView({
     const restoreControls = () => {
       if (readerFullscreen.current && !document.fullscreenElement) {
         readerFullscreen.current = false;
-        setControls(true);
+        changeControls(true);
       }
     };
     document.addEventListener("fullscreenchange", restoreControls);
@@ -169,8 +166,17 @@ export function BookView({
     };
   }, [book.id, tab]);
 
+  function changeControls(visible: boolean) {
+    if (
+      document.startViewTransition &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      document.startViewTransition(() => flushSync(() => setControls(visible)));
+    } else setControls(visible);
+  }
+
   function toggleControls() {
-    setControls(!controls);
+    changeControls(!controls);
     if (controls && document.fullscreenEnabled && !document.fullscreenElement) {
       readerFullscreen.current = true;
       void document.documentElement
@@ -732,6 +738,12 @@ export function BookView({
                     fromEnd={fromEnd}
                     target={highlight}
                     busy={busy}
+                    bookPage={section.page || page + 1}
+                    bookPages={Math.max(
+                      book.pageCount || 0,
+                      source?.sections.at(-1)?.page || 0,
+                      source?.sections.length || 1,
+                    )}
                     previous={page > 0}
                     next={!!source && page < source.sections.length - 1}
                     onSection={(direction) => {
@@ -823,49 +835,10 @@ export function BookView({
                     }
                     settings={
                       <>
-                        <SelectDropdown
-                          label="Text color"
-                          icon={<Baseline size={18} />}
-                          value={textColor}
-                          onChange={setTextColor}
-                          disabled={book.format === "pdf"}
-                          options={[
-                            { value: "", label: "Match background" },
-                            { value: "#202d29", label: "Charcoal" },
-                            { value: "#e4e9e6", label: "Soft white" },
-                            { value: "#705334", label: "Sepia" },
-                          ]}
-                        />
-                        <SelectDropdown
-                          label="Background color"
-                          icon={<PaintBucket size={20} />}
-                          value={theme}
-                          onChange={(value) => onThemeChange(value as Theme)}
-                          options={[
-                            { value: "white", label: "White" },
-                            { value: "paper", label: "Paper" },
-                            { value: "dark", label: "Dark" },
-                            { value: "amoled", label: "AMOLED" },
-                          ]}
-                        />
-                        <SelectDropdown
-                          label="Text size"
-                          icon={<ALargeSmall size={20} />}
-                          value={String(fontSize)}
-                          onChange={(value) => setFontSize(Number(value))}
-                          disabled={book.format === "pdf"}
-                          options={[
-                            { value: "17", label: "Small" },
-                            { value: "19", label: "Medium" },
-                            { value: "23", label: "Large" },
-                            { value: "28", label: "Extra large" },
-                          ]}
-                        />
                         <Dropdown
-                          label="Typography"
+                          label="Reader settings"
                           className="icon-select reader-typography"
-                          disabled={book.format === "pdf"}
-                          summary={<SlidersHorizontal size={20} />}
+                          summary={<Settings size={20} />}
                         >
                           <div className="dropdown-panel typography-options">
                             <label className="wake-setting">
@@ -887,9 +860,64 @@ export function BookView({
                             {keepAwake && wakeStatus && (
                               <small role="status">{wakeStatus}</small>
                             )}
+                            <h3 className="reader-settings-heading">
+                              Reader settings
+                            </h3>
+                            <div>
+                              <span>Text color</span>
+                              <SelectDropdown
+                                keepOpen
+                                label="Text color"
+                                value={textColor}
+                                onChange={setTextColor}
+                                disabled={book.format === "pdf"}
+                                options={[
+                                  { value: "", label: "Match background" },
+                                  { value: "#202d29", label: "Charcoal" },
+                                  { value: "#e4e9e6", label: "Soft white" },
+                                  { value: "#705334", label: "Sepia" },
+                                ]}
+                              />
+                            </div>
+                            <div>
+                              <span>Background color</span>
+                              <SelectDropdown
+                                keepOpen
+                                label="Background color"
+                                value={theme}
+                                onChange={(value) =>
+                                  onThemeChange(value as Theme)
+                                }
+                                options={[
+                                  { value: "white", label: "White" },
+                                  { value: "paper", label: "Paper" },
+                                  { value: "dark", label: "Dark" },
+                                  { value: "amoled", label: "AMOLED" },
+                                ]}
+                              />
+                            </div>
+                            <div>
+                              <span>Text size</span>
+                              <SelectDropdown
+                                keepOpen
+                                label="Text size"
+                                value={String(fontSize)}
+                                onChange={(value) => setFontSize(Number(value))}
+                                disabled={book.format === "pdf"}
+                                options={[
+                                  { value: "17", label: "Small" },
+                                  { value: "19", label: "Medium" },
+                                  { value: "23", label: "Large" },
+                                  { value: "28", label: "Extra large" },
+                                ]}
+                              />
+                            </div>
+
                             <div>
                               <span>Reading font</span>
                               <SelectDropdown
+                                disabled={book.format === "pdf"}
+                                keepOpen
                                 label="Reading font"
                                 value={readingFont}
                                 onChange={setReadingFont}
@@ -948,6 +976,8 @@ export function BookView({
                             <div>
                               <span>Line spacing</span>
                               <SelectDropdown
+                                disabled={book.format === "pdf"}
+                                keepOpen
                                 label="Line spacing"
                                 value={lineSpacing}
                                 onChange={setLineSpacing}
@@ -961,6 +991,8 @@ export function BookView({
                             <div>
                               <span>Paragraph spacing</span>
                               <SelectDropdown
+                                disabled={book.format === "pdf"}
+                                keepOpen
                                 label="Paragraph spacing"
                                 value={paragraphSpacing}
                                 onChange={setParagraphSpacing}
@@ -974,6 +1006,8 @@ export function BookView({
                             <div>
                               <span>Letter spacing</span>
                               <SelectDropdown
+                                disabled={book.format === "pdf"}
+                                keepOpen
                                 label="Letter spacing"
                                 value={letterSpacing}
                                 onChange={setLetterSpacing}

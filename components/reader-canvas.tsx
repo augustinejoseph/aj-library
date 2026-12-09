@@ -15,7 +15,11 @@ export function ReaderCanvas({
   busy,
   settings,
   sections,
+  bookPage,
+  bookPages,
 }: {
+  bookPage: number;
+  bookPages: number;
   children: React.ReactNode;
   location: string;
   onSection: (direction: number) => void;
@@ -276,9 +280,11 @@ export function ReaderCanvas({
         </button>
         <span
           aria-live="polite"
-          aria-label={`Page ${position + 1} of ${count}`}
+          aria-label={`Book page ${bookPage} of ${bookPages}`}
+          data-screen-page={position + 1}
+          data-screen-count={count}
         >
-          {position + 1} of {count}
+          {bookPage} of {bookPages}
         </span>
         <button
           aria-label="Next page"

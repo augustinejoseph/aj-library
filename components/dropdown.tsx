@@ -2,6 +2,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
+function topDropdown() {
+  const menus = Array.from(
+    document.querySelectorAll<HTMLDetailsElement>("details.dropdown[open]"),
+  );
+  return menus
+    .filter(
+      (menu) =>
+        !menu.parentElement?.closest("details:not([open])") &&
+        !menu.querySelector("details.dropdown[open]"),
+    )
+    .at(-1);
+}
+
 export function Dropdown({
   summary,
   children,
@@ -22,11 +35,17 @@ export function Dropdown({
   useEffect(() => {
     const outside = (event: Event) => {
       const menu = ref.current;
-      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+      if (menu === topDropdown() && !menu.contains(event.target as Node))
+        menu.open = false;
     };
     const consumeOutside = (event: Event) => {
       const menu = ref.current;
-      if (!menu?.open || menu.contains(event.target as Node)) return;
+      if (
+        !menu ||
+        menu !== topDropdown() ||
+        menu.contains(event.target as Node)
+      )
+        return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.type === "click") {
@@ -52,7 +71,7 @@ export function Dropdown({
       }}
       className={`dropdown ${className}`}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && event.currentTarget.open) {
           event.stopPropagation();
           event.currentTarget.open = false;
           event.currentTarget.querySelector("summary")?.focus();
@@ -84,7 +103,9 @@ export function SelectDropdown({
   disabled,
   className = "",
   icon,
+  keepOpen = false,
 }: {
+  keepOpen?: boolean;
   icon?: React.ReactNode;
   value: string;
   options: { value: string; label: string }[];
@@ -98,6 +119,12 @@ export function SelectDropdown({
       className={`select-dropdown ${icon ? "icon-select" : ""} ${className}`}
       label={label}
       disabled={disabled}
+      onOpen={
+        keepOpen
+          ? (menu) =>
+              menu.scrollIntoView({ block: "nearest", inline: "nearest" })
+          : undefined
+      }
       summary={
         icon || (
           <>
@@ -121,7 +148,7 @@ export function SelectDropdown({
             onClick={(event) => {
               onChange(option.value);
               const menu = event.currentTarget.closest("details");
-              if (menu) {
+              if (menu && !keepOpen) {
                 menu.open = false;
                 menu.querySelector("summary")?.focus();
               }
