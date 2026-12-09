@@ -203,7 +203,10 @@ export function LibraryApp() {
         if (previous && previous !== s.user.email) await clearPrivate();
         await db.put("meta", s.user.email, "owner");
         await db.put("meta", s.user.name || "", "owner-name");
+        const cached = await db.getAll("books");
         if (mounted) {
+          setBooks(cached);
+          setLibraryLoaded(true);
           setEmail(s.user.email);
           setName(s.user.name || "");
           setSession("ready");

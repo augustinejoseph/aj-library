@@ -163,6 +163,33 @@ async function mockLibrary(
   );
   return book;
 }
+test("saved books appear while the library API is still loading", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/");
+  const book = page.getByRole("link", {
+    name: "The Practice of Learning",
+    exact: true,
+  });
+  await expect(book).toBeVisible();
+
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/library/books", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  try {
+    await page.reload();
+    await expect(book).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
 test("library, source-linked cards, offline reload, and offline notes", async ({
   page,
   context,
