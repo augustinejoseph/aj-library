@@ -4158,3 +4158,44 @@ progress {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
+
+.book-ai {
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.book-ai h2 {
+  font-size: 18px;
+}
+.book-ai .section-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.book-ai > .actions {
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+.book-ai progress {
+  width: 100%;
+  accent-color: var(--green);
+}
+.book-ai .generation-box {
+  padding: 18px;
+  margin: 16px 0;
+}
+.book-ai .estimate {
+  padding: 16px;
+}
+.book-ai .estimate dl {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+.ai-history > summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.book-ai .run-card {
+  margin-top: 12px;
+}

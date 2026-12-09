@@ -2390,3 +2390,130 @@ test("reading progress markers and fullscreen exit preserve the opening page", a
   await expect(page).toHaveURL(detailsUrl);
   await expect(page.locator(".book-detail")).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`AI details estimates generation and cancels work at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockLibrary(page);
+    let status = "";
+    const run = () => ({
+      id: version,
+      model: "openai/test-model",
+      status,
+      completed: 1,
+      total: 3,
+      createdAt: new Date().toISOString(),
+      estimate: { input: 100, output: 100, cost: 0.01 },
+      attempts: [],
+    });
+    await page.route(`**/api/library/books/${id}/runs`, async (route) => {
+      if (route.request().method() === "POST") status = "queued";
+      await route.fulfill({
+        json:
+          route.request().method() === "POST"
+            ? { id: version }
+            : status
+              ? [run()]
+              : [],
+      });
+    });
+    await page.route(`**/api/library/books/${id}/estimate`, (route) =>
+      route.fulfill({
+        json: {
+          token: "quote",
+          model: "openai/test-model",
+          total: 3,
+          estimate: { input: 100, output: 100, cost: 0.01 },
+        },
+      }),
+    );
+    await page.route(
+      `**/api/library/books/${id}/runs/${version}/cancel`,
+      async (route) => {
+        status = "cancelled";
+        await route.fulfill({ json: { ok: true } });
+      },
+    );
+    await page.goto(`/books/${id}/details`);
+    await dismissSidebar(page);
+    const panel = page.getByRole("region", { name: "AI idea cards" });
+    await expect(panel.getByRole("status")).toHaveText("Not generated");
+    await dismissSidebar(page);
+    await panel
+      .getByRole("button", { name: "Generate idea cards", exact: true })
+      .click();
+    await panel
+      .getByRole("button", { name: "Estimate generation", exact: true })
+      .click();
+    expect(status).toBe("");
+    await expect(panel).toContainText("US$0.0100");
+    await panel
+      .getByRole("button", { name: "Confirm and generate cards" })
+      .click();
+    await expect(panel.getByRole("status")).toHaveText("Queued");
+    await expect(panel.getByRole("progressbar")).toHaveAttribute("value", "1");
+    await panel
+      .getByRole("button", { name: "Cancel remaining work", exact: true })
+      .click();
+    await expect(panel.getByRole("status")).toHaveText("Cancelled");
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+}
+
+test("AI details retries failures and opens cached cards offline", async ({
+  page,
+  context,
+}) => {
+  await mockLibrary(page);
+  let status = "failed";
+  await page.route(`**/api/library/books/${id}/runs`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: version,
+          model: "openai/test-model",
+          status,
+          completed: 1,
+          total: 3,
+          createdAt: new Date().toISOString(),
+          error: status === "failed" ? "Provider unavailable" : null,
+          estimate: { input: 100, output: 100, cost: 0.01 },
+          attempts: [],
+        },
+      ],
+    }),
+  );
+  await page.route(
+    `**/api/library/books/${id}/runs/${version}/retry`,
+    async (route) => {
+      status = "queued";
+      await route.fulfill({ json: { ok: true } });
+    },
+  );
+  // Opening cards first saves this selected version for offline use.
+  await page.goto(`/books/${id}/cards`);
+  await expect(page.locator(".idea-card").first()).toBeVisible();
+  await page.goto(`/books/${id}/details`);
+  await dismissSidebar(page);
+  const panel = page.getByRole("region", { name: "AI idea cards" });
+  await expect(panel.getByRole("status")).toHaveText("Failed");
+  await dismissSidebar(page);
+  await expect(panel.getByRole("alert")).toHaveText("Provider unavailable");
+  await panel
+    .getByRole("button", { name: "Retry unfinished sections", exact: true })
+    .click();
+  await expect(panel.getByRole("status")).toHaveText("Queued");
+  await context.setOffline(true);
+  await expect(panel.getByRole("status")).toContainText("Offline");
+  await expect(
+    panel.getByRole("button", { name: "Cancel remaining work", exact: true }),
+  ).toBeDisabled();
+  await panel
+    .getByRole("button", { name: "View idea cards", exact: true })
+    .click();
+  await expect(page.locator(".idea-card").first()).toBeVisible();
+});

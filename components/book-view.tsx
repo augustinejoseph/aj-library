@@ -6,7 +6,7 @@ import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
 import { createPortal } from "react-dom";
 import { ReaderCanvas } from "./reader-canvas";
-import { ModelPicker } from "./model-picker";
+import { BookAI } from "./book-ai";
 import {
   BookOpen,
   Menu,
@@ -42,24 +42,8 @@ import {
   type Mutation,
   type Annotation,
 } from "@/lib/model";
-import type { Run } from "@/lib/schema";
 import { ImportPdfReader } from "./import-pdf-reader";
 import { PdfPage } from "./pdf-page";
-type Attempt = {
-  id: string;
-  status: string;
-  input: number | null;
-  output: number | null;
-  cost: string | null;
-  error: string | null;
-};
-type History = Run & { attempts: Attempt[] };
-type Quote = {
-  token: string;
-  model: string;
-  estimate: { input: number; output: number; cost: number };
-  total: number;
-};
 export function BookView({
   book,
   online,
@@ -205,13 +189,6 @@ export function BookView({
     [highlight, setHighlight] = useState<string>(),
     [blob, setBlob] = useState<Blob>(),
     [busy, setBusy] = useState(false),
-    [history, setHistory] = useState<History[]>([]),
-    [model, setModel] = useState("openai/gpt-4.1-mini"),
-    [modelOptions, setModelOptions] = useState<{ id: string; name: string }[]>(
-      [],
-    ),
-    [quote, setQuote] = useState<Quote>(),
-    [aiAvailable, setAiAvailable] = useState(true),
     [edit, setEdit] = useState(false),
     [fontSize, setFontSize] = useState(19),
     [cacheStatus, setCacheStatus] = useState(
@@ -263,11 +240,6 @@ export function BookView({
       setBusy(false);
     }
   }
-  async function historyRefresh() {
-    if (online) {
-      setHistory(await api<History[]>(`books/${book.id}/runs`));
-    }
-  }
   useEffect(() => {
     setTitle(book.title);
     setAuthor(book.author);
@@ -284,7 +256,6 @@ export function BookView({
       ),
     );
     setSource(book.source);
-    setQuote(undefined);
     setHighlight(undefined);
     setBlob(undefined);
     if (book.status !== "ready") return;
@@ -354,18 +325,6 @@ export function BookView({
         }
       }
     })();
-    if (online) {
-      void historyRefresh().catch((e) => onError(String(e)));
-      void api<{ model: string; aiEnabled?: boolean }>("settings")
-        .then((s) => {
-          setModel(s.model);
-          setAiAvailable(s.aiEnabled !== false);
-        })
-        .catch(() => {});
-      void api<{ id: string; name: string }[]>("models")
-        .then(setModelOptions)
-        .catch(() => {});
-    }
     return () => {
       alive = false;
     };
@@ -400,13 +359,6 @@ export function BookView({
       alive = false;
     };
   }, [book.id, version, online]);
-  useEffect(() => {
-    if (!online || tab !== "processing") return;
-    const timer = setInterval(() => {
-      if (!document.hidden) void historyRefresh().catch(() => {});
-    }, 30000);
-    return () => clearInterval(timer);
-  }, [book.id, online, tab]);
   useEffect(() => {
     if (tab === "cards" && state.progress[version]?.location) {
       const id = state.progress[version].location;
@@ -1448,214 +1400,13 @@ export function BookView({
           )}
           {tab === "processing" && (
             <div className="processing-panel">
-              <div className="generation-box">
-                <Layers size={26} />
-                <h2>Read deeper, one idea at a time.</h2>
-                <p>
-                  Chapter-led cards cover ideas, arguments, examples, and
-                  caveats. Every card links back to your book.
-                </p>
-                <ModelPicker
-                  model={model}
-                  models={modelOptions}
-                  onChange={(value) => {
-                    setModel(value);
-                    setQuote(undefined);
-                  }}
-                />
-                <button
-                  className="primary"
-                  disabled={!online || busy || !model.trim() || !aiAvailable}
-                  onClick={() =>
-                    work(async () => {
-                      setQuote(
-                        await api<Quote>(`books/${book.id}/estimate`, {
-                          method: "POST",
-                          body: JSON.stringify({ model }),
-                        }),
-                      );
-                    })
-                  }
-                >
-                  Estimate generation
-                </button>
-                {quote && (
-                  <div className="estimate">
-                    <h3>Before you start</h3>
-                    <dl>
-                      <div>
-                        <dt>Input tokens</dt>
-                        <dd>≈ {quote.estimate.input.toLocaleString()}</dd>
-                      </div>
-                      <div>
-                        <dt>Output tokens</dt>
-                        <dd>≈ {quote.estimate.output.toLocaleString()}</dd>
-                      </div>
-                      <div>
-                        <dt>Estimated cost</dt>
-                        <dd>US${quote.estimate.cost.toFixed(4)}</dd>
-                      </div>
-                      <div>
-                        <dt>Processing sections</dt>
-                        <dd>{quote.total}</dd>
-                      </div>
-                    </dl>
-                    <p className="muted">
-                      Approximate token and cost estimates. Actual output and
-                      retries can increase cost. Vercel, database, and storage
-                      charges are separate. Estimate expires in 15 minutes.
-                    </p>
-                    <button
-                      className="primary"
-                      disabled={busy || !online}
-                      onClick={() =>
-                        work(async () => {
-                          await api(`books/${book.id}/runs`, {
-                            method: "POST",
-                            body: JSON.stringify({
-                              id: crypto.randomUUID(),
-                              token: quote.token,
-                            }),
-                          });
-                          setQuote(undefined);
-                          await onRefresh();
-                          await historyRefresh();
-                        })
-                      }
-                    >
-                      Confirm and generate cards
-                    </button>
-                  </div>
-                )}
-              </div>
-              <p className="muted">
-                Processing runs through this app’s requests. Keep the app open
-                to continue; saved work resumes when reopened.
-              </p>
-              {!aiAvailable && (
-                <p className="coverage-warning">
-                  AI processing is disabled in APP_CONFIG.
-                </p>
-              )}
-              <h2>Generation history</h2>
-              {history.length === 0 && (
-                <p className="muted">
-                  No generations yet. Importing a book never starts AI
-                  automatically.
-                </p>
-              )}
-              {history.map((run) => {
-                const costs = run.attempts.filter((a) => a.cost !== null),
-                  unknown = run.attempts.length - costs.length;
-                return (
-                  <article className="run-card" key={run.id}>
-                    <div className="section-heading">
-                      <div>
-                        <h3>{run.model}</h3>
-                        <small>
-                          {new Date(run.createdAt).toLocaleString()} · version{" "}
-                          {run.id.slice(0, 8)}
-                        </small>
-                      </div>
-                      <span className="badge">{run.status}</span>
-                    </div>
-                    <p>
-                      {run.completed} / {run.total} processing sections
-                      completed
-                    </p>
-                    <div className="progress-track">
-                      <span
-                        style={{
-                          width: `${(run.completed / run.total) * 100}%`,
-                        }}
-                      />
-                    </div>
-                    <p className="muted">
-                      Actual input:{" "}
-                      {run.attempts
-                        .reduce((n, a) => n + (a.input || 0), 0)
-                        .toLocaleString()}{" "}
-                      tokens · output:{" "}
-                      {run.attempts
-                        .reduce((n, a) => n + (a.output || 0), 0)
-                        .toLocaleString()}{" "}
-                      tokens
-                      {run.attempts.some(
-                        (a) => a.input === null || a.output === null,
-                      )
-                        ? " (some usage unavailable)"
-                        : ""}
-                      <br />
-                      Recorded cost: US$
-                      {costs.reduce((n, a) => n + Number(a.cost), 0).toFixed(4)}
-                      {unknown
-                        ? ` · ${unknown} attempt(s) with unavailable cost`
-                        : ""}{" "}
-                      · {run.attempts.length} attempts
-                      <br />
-                      Estimate: {run.estimate.input.toLocaleString()} input /{" "}
-                      {run.estimate.output.toLocaleString()} output tokens · US$
-                      {run.estimate.cost.toFixed(4)}
-                    </p>
-                    {run.error && <p className="error">{run.error}</p>}
-                    <div className="actions">
-                      {["queued", "running"].includes(run.status) && (
-                        <button
-                          disabled={!online || busy}
-                          onClick={() =>
-                            work(async () => {
-                              await api(
-                                `books/${book.id}/runs/${run.id}/cancel`,
-                                { method: "POST" },
-                              );
-                              await historyRefresh();
-                            })
-                          }
-                        >
-                          Cancel remaining work
-                        </button>
-                      )}
-                      {run.status === "failed" && (
-                        <button
-                          disabled={!online || busy}
-                          onClick={() =>
-                            work(async () => {
-                              await api(
-                                `books/${book.id}/runs/${run.id}/retry`,
-                                { method: "POST" },
-                              );
-                              await onRefresh();
-                              await historyRefresh();
-                            })
-                          }
-                        >
-                          Retry unfinished sections
-                        </button>
-                      )}
-                      {run.status === "done" && (
-                        <button
-                          className="primary"
-                          disabled={!online || busy || version === run.id}
-                          onClick={() =>
-                            work(async () => {
-                              await api(
-                                `books/${book.id}/runs/${run.id}/activate`,
-                                { method: "POST" },
-                              );
-                              await onRefresh();
-                              setTab("cards");
-                            })
-                          }
-                        >
-                          {version === run.id
-                            ? "Selected version"
-                            : "Use this card version"}
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+              <BookAI
+                book={book}
+                online={online}
+                onRefresh={onRefresh}
+                onError={onError}
+                onCards={() => setTab("cards")}
+              />
               <h2>Source coverage</h2>
               <p className="muted">
                 A processing checklist, not a guarantee that every nuance is

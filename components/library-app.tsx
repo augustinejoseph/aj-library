@@ -41,6 +41,7 @@ import {
 } from "@/lib/offline";
 import { validateUpload } from "@/lib/model";
 import { BookView } from "./book-view";
+import { BookAI } from "./book-ai";
 import { InstallApp } from "./install-app";
 import { ModelPicker } from "./model-picker";
 import type { ModelOption } from "@/lib/model-options";
@@ -831,6 +832,18 @@ export function LibraryApp() {
             >
               Read book
             </AppLink>
+            <BookAI
+              key={chosen.id}
+              book={chosen}
+              online={online}
+              onRefresh={refresh}
+              onError={setError}
+              onCards={() =>
+                navigate(
+                  `${bookPath(chosen.id, "cards")}?from=details${libraryQuery.size ? `&${libraryQuery}` : ""}`,
+                )
+              }
+            />
             <dl>
               <dt>Author</dt>
               <dd>{chosen.author || "Unknown author"}</dd>
