@@ -3410,15 +3410,7 @@ progress {
   gap: 8px;
   min-height: 40px;
 }
-.reader-section-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 12px;
-}
+
 .book-detail
   > :is(.reading-layout, .cards-layout, .notes-list, .processing-panel) {
   margin-top: 12px;
@@ -3976,4 +3968,23 @@ progress {
     padding: 14px;
     gap: 12px;
   }
+}
+
+.mobile-book-toolbar {
+  min-width: 0;
+}
+.mobile-book-toolbar .reader-toolbar {
+  padding: 0;
+  border: 0;
+  gap: 4px;
+}
+.mobile-book-toolbar .book-view-picker {
+  max-width: none;
+}
+.mobile-book-toolbar .offline-saved {
+  display: none;
+}
+.mobile-book-toolbar .dropdown-panel {
+  left: auto;
+  right: 0;
 }

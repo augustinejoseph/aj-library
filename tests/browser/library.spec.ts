@@ -1830,7 +1830,7 @@ test("page turns start promptly and rapid turns settle on the selected page", as
 });
 
 for (const width of [390, 834, 1280]) {
-  test(`book views share header spacing and show the current section at ${width}px`, async ({
+  test(`book views keep a compact header without the section title at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 1000 });
@@ -1848,25 +1848,25 @@ for (const width of [390, 834, 1280]) {
     await page.goto("/");
     await openBook(page);
     const picker = page.getByRole("button", { name: "Book view", exact: true });
-    const section = page.locator(".reader-section-name");
-    await expect(section).toHaveText("Learning through practice");
+    await expect(page.locator(".reader-section-name")).toHaveCount(0);
     const pickerBounds = (await picker.boundingBox())!;
-    const sectionBounds = (await section.boundingBox())!;
-    expect(sectionBounds.x).toBeGreaterThanOrEqual(
-      pickerBounds.x + pickerBounds.width,
-    );
+    const backBounds = (await page
+      .getByRole("link", { name: "Back to library", exact: true })
+      .boundingBox())!;
     expect(
       Math.abs(
-        sectionBounds.y +
-          sectionBounds.height / 2 -
-          pickerBounds.y -
-          pickerBounds.height / 2,
+        pickerBounds.y +
+          pickerBounds.height / 2 -
+          backBounds.y -
+          backBounds.height / 2,
       ),
     ).toBeLessThan(2);
-    const viewport = page.locator(".reader-viewport");
-    const bounds = (await viewport.boundingBox())!;
-    await viewport.click({ position: { x: bounds.width - 10, y: 50 } });
-    await expect(section).toHaveText("A second chapter");
+    if (width <= 760) {
+      await expect(page.locator(".book-detail > .reader-toolbar")).toHaveCount(
+        0,
+      );
+      await expect(page.locator(".topbar .book-view-picker")).toBeVisible();
+    }
     let headerY: number | undefined;
     for (const [view, selector] of [
       ["Read book", ".reading-layout"],
@@ -1881,7 +1881,8 @@ for (const width of [390, 834, 1280]) {
       const contentBounds = (await content.boundingBox())!;
       headerY ??= toolbar.y;
       expect(toolbar.y).toBeCloseTo(headerY, 0);
-      expect(contentBounds.y - toolbar.y - toolbar.height).toBeCloseTo(12, 0);
+      if (width > 760)
+        expect(contentBounds.y - toolbar.y - toolbar.height).toBeCloseTo(12, 0);
     }
   });
 }

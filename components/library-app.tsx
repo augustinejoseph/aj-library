@@ -91,6 +91,8 @@ export function LibraryApp() {
     [busy, setBusy] = useState(false),
     [model, setModel] = useState(""),
     [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [bookToolbarTarget, setBookToolbarTarget] =
+    useState<HTMLDivElement | null>(null);
   const [bookMenuTarget, setBookMenuTarget] = useState<HTMLDivElement | null>(
     null,
   );
@@ -662,6 +664,9 @@ export function LibraryApp() {
               Back to library
             </AppLink>
           )}
+          {isMobile && selected && (
+            <div className="mobile-book-toolbar" ref={setBookToolbarTarget} />
+          )}
           {!selected && (
             <h1 className="library-title">
               {
@@ -753,6 +758,7 @@ export function LibraryApp() {
             theme={theme}
             onThemeChange={changeTheme}
             menuTarget={bookMenuTarget}
+            toolbarTarget={bookToolbarTarget}
             key={chosen.id}
             book={chosen}
             online={online}

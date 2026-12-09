@@ -69,6 +69,7 @@ export function BookView({
   onTabChange: setTab,
   sectionNumber,
   menuTarget,
+  toolbarTarget,
   backHref,
   mobile,
   theme,
@@ -87,6 +88,7 @@ export function BookView({
   onTabChange: (tab: string) => void;
   sectionNumber?: number;
   menuTarget: HTMLElement | null;
+  toolbarTarget: HTMLElement | null;
   backHref: string;
   mobile: boolean;
   theme: Theme;
@@ -575,6 +577,52 @@ export function BookView({
   const noteExcerpt =
     noteChapter?.paragraphs.find((paragraph) => paragraph.id === note?.target)
       ?.text || noteCard?.idea;
+  const toolbar = (
+    <div className="reader-toolbar">
+      {!mobile && (
+        <AppLink className="reader-back" href={backHref}>
+          <ChevronLeft size={17} />
+          Back to library
+        </AppLink>
+      )}
+      <SelectDropdown
+        className="book-view-picker"
+        label="Book view"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "read", label: "Read book" },
+          { value: "cards", label: "Idea cards" },
+          { value: "notes", label: "Notes & bookmarks" },
+          { value: "processing", label: "AI processing" },
+        ]}
+      />
+      <div
+        className={`offline-save${cacheStatus === "Saved offline" ? " offline-saved" : ""}`}
+        role="status"
+        title={cacheStatus}
+      >
+        <CloudOff size={12} />
+        <span
+          className={cacheStatus === "Saved offline" ? "sr-only" : undefined}
+        >
+          {cacheStatus}
+        </span>
+        {cacheProgress !== null && cacheProgress < 3 && (
+          <progress
+            aria-label="Offline download progress"
+            max={3}
+            value={cacheProgress}
+          />
+        )}
+        {online && cacheStatus === "Offline copy incomplete" && (
+          <button onClick={() => setCacheRetry((value) => value + 1)}>
+            Retry
+          </button>
+        )}
+      </div>
+    </div>
+  );
   return (
     <section
       className={`book-detail ${tab === "read" && book.status === "ready" ? "reader-mode" : ""} ${!controls && tab === "read" ? "reader-immersive" : ""}`}
@@ -696,57 +744,9 @@ export function BookView({
         </div>
       ) : (
         <>
-          <div className="reader-toolbar">
-            {!mobile && (
-              <AppLink className="reader-back" href={backHref}>
-                <ChevronLeft size={17} />
-                Back to library
-              </AppLink>
-            )}
-            <SelectDropdown
-              className="book-view-picker"
-              label="Book view"
-              value={tab}
-              onChange={setTab}
-              options={[
-                { value: "read", label: "Read book" },
-                { value: "cards", label: "Idea cards" },
-                { value: "notes", label: "Notes & bookmarks" },
-                { value: "processing", label: "AI processing" },
-              ]}
-            />
-            {tab === "read" && section && (
-              <span className="reader-section-name" title={section.chapter}>
-                {section.chapter}
-              </span>
-            )}
-            <div
-              className={`offline-save${cacheStatus === "Saved offline" ? " offline-saved" : ""}`}
-              role="status"
-              title={cacheStatus}
-            >
-              <CloudOff size={12} />
-              <span
-                className={
-                  cacheStatus === "Saved offline" ? "sr-only" : undefined
-                }
-              >
-                {cacheStatus}
-              </span>
-              {cacheProgress !== null && cacheProgress < 3 && (
-                <progress
-                  aria-label="Offline download progress"
-                  max={3}
-                  value={cacheProgress}
-                />
-              )}
-              {online && cacheStatus === "Offline copy incomplete" && (
-                <button onClick={() => setCacheRetry((value) => value + 1)}>
-                  Retry
-                </button>
-              )}
-            </div>
-          </div>
+          {mobile && toolbarTarget
+            ? createPortal(toolbar, toolbarTarget)
+            : toolbar}
           {tab === "read" && (
             <div className="reading-layout">
               <div className="reader-column">
