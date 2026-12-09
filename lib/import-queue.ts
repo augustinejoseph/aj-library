@@ -1,5 +1,5 @@
 import "../config/load-env.mjs";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 export function backgroundImportsEnabled() {
   return !!(
@@ -61,11 +61,54 @@ export async function enqueueImport(
   return true;
 }
 
-// The queued book row is the durable intent. Cron recovers failed publications.
+export async function ensureImportRecoverySchedule() {
+  if (!backgroundImportsEnabled()) return false;
+  const origin = process.env.AUTH_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (!origin) throw new Error("AUTH_URL is required for background imports");
+  const destination = new URL("/api/imports/recover", origin).toString();
+  const scheduleId = `library-import-recovery-${createHash("sha256").update(destination).digest("hex").slice(0, 16)}`;
+  const response = await fetch(
+    `${process.env.QSTASH_URL || "https://qstash.upstash.io"}/v2/schedules/${destination}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.QSTASH_TOKEN}`,
+        "Upstash-Schedule-Id": scheduleId,
+        "Upstash-Cron": "* * * * *",
+        "Upstash-Method": "GET",
+        "Upstash-Forward-Authorization": `Bearer ${process.env.CRON_SECRET}`,
+        "Upstash-Timeout": "60s",
+        "Upstash-Retries": "3",
+        ...(process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+          ? {
+              "Upstash-Forward-x-vercel-protection-bypass":
+                process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+            }
+          : {}),
+      },
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+  if (!response.ok) throw new Error("Could not schedule import recovery");
+  return true;
+}
+
+// A queued book is durable intent. QStash scans every minute; Vercel is a daily fallback.
 export async function requestImport(bookId: string) {
-  try {
-    await enqueueImport(bookId);
-  } catch {
-    console.error(JSON.stringify({ event: "import_enqueue_failed", bookId }));
+  const results = await Promise.allSettled([
+    ensureImportRecoverySchedule(),
+    enqueueImport(bookId),
+  ]);
+  for (const [index, result] of results.entries()) {
+    if (result.status === "rejected")
+      console.error(
+        JSON.stringify({
+          event:
+            index === 0
+              ? "import_recovery_schedule_failed"
+              : "import_enqueue_failed",
+          bookId,
+        }),
+      );
   }
 }

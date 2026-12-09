@@ -78,3 +78,47 @@ it("keeps upload finalization successful when publication fails so recovery can 
   await expect(enqueueImport("book")).rejects.toThrow("recovery will retry");
   await expect(requestImport("book")).resolves.toBeUndefined();
 });
+
+it("creates one stable QStash recovery schedule using the existing recovery authorization", async () => {
+  configure();
+  vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "bypass");
+  const fetcher = vi.fn(async () => Response.json({ scheduleId: "schedule" }));
+  vi.stubGlobal("fetch", fetcher);
+  const { ensureImportRecoverySchedule } = await import("../lib/import-queue");
+  await ensureImportRecoverySchedule();
+  await ensureImportRecoverySchedule();
+  const calls = fetcher.mock.calls as unknown as [string, RequestInit][];
+  expect(calls[0][0]).toBe(
+    "https://queue.example.com/v2/schedules/https://library.example.com/api/imports/recover",
+  );
+  expect(calls[0][1].headers).toMatchObject({
+    "Upstash-Cron": "* * * * *",
+    "Upstash-Method": "GET",
+    "Upstash-Forward-Authorization": `Bearer ${"c".repeat(32)}`,
+    "Upstash-Forward-x-vercel-protection-bypass": "bypass",
+  });
+  expect(calls[0][1].headers).toEqual(calls[1][1].headers);
+});
+
+it("still publishes the import when recovery schedule registration fails", async () => {
+  configure();
+  const fetcher = vi.fn(
+    async (url: string) =>
+      new Response(null, { status: url.includes("/schedules/") ? 503 : 200 }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(requestImport("book")).resolves.toBeUndefined();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls.some(([url]) => url.includes("/publish/"))).toBe(
+    true,
+  );
+});
+
+it("keeps Vercel cron configuration compatible with Hobby accounts", async () => {
+  const { readFileSync } = await import("node:fs");
+  const config = JSON.parse(readFileSync("vercel.json", "utf8"));
+  expect(config.crons).toEqual([
+    { path: "/api/imports/recover", schedule: "0 0 * * *" },
+  ]);
+});

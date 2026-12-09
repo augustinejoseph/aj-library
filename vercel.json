@@ -9,7 +9,7 @@
   "crons": [
     {
       "path": "/api/imports/recover",
-      "schedule": "* * * * *"
+      "schedule": "0 0 * * *"
     }
   ]
 }
