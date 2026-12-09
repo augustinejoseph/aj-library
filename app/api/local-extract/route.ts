@@ -36,7 +36,8 @@ export async function POST(request: Request) {
       python,
       ["-m", "extractor.cli"],
       { timeout: 280000, maxBuffer: 1024 * 1024, env: process.env },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
+        if (stderr) console.info(stderr.trim());
         if (error) {
           resolve(
             Response.json(
@@ -51,7 +52,11 @@ export async function POST(request: Request) {
         }
         try {
           const result = JSON.parse(stdout);
-          resolve(Response.json(result, { status: result.error ? 422 : 200 }));
+          resolve(
+            Response.json(result, {
+              status: result.error ? result.status || 422 : 200,
+            }),
+          );
         } catch {
           resolve(
             Response.json(

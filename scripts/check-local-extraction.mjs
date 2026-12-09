@@ -15,7 +15,7 @@ assert.ok(
 );
 const pdf = execFileSync(python, [
   "-c",
-  'import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((72,72),"A useful idea with arguments and caveats."); d.set_metadata({"title":"Local import check","author":"Test author"}); sys.stdout.buffer.write(d.tobytes())',
+  'import pymupdf,sys; d=pymupdf.open(); [(d.new_page().insert_text((72,72),"A useful idea with arguments and caveats.")) for _ in range(45)]; d.set_metadata({"title":"Local import check","author":"Test author"}); sys.stdout.buffer.write(d.tobytes())',
 ]);
 const databaseUrl = process.env.AJ_LIBRARY_TEST_DB;
 assert.ok(
@@ -29,9 +29,13 @@ const bookId = crypto.randomUUID();
 const owner = `local-extraction-${bookId}`;
 await sql`insert into users (id,email) values (${owner},${owner})`;
 await sql`insert into books (id,owner,hash,title,format,size,key) values (${bookId},${owner},${createHash("sha256").update(pdf).digest("hex")},'Local import','pdf',${pdf.length},'test')`;
+const lease = crypto.randomUUID();
+await sql`update books set status='queued',"processingLease"=${lease},"processingLeaseUntil"=now()+interval '330 seconds' where id=${bookId}`;
+let downloads = 0;
 const uploaded = new Map();
 const storage = createServer(async (req, res) => {
   if (req.method === "GET") {
+    downloads++;
     res.end(pdf);
     return;
   }
@@ -109,31 +113,31 @@ try {
     body: "{}",
   });
   assert.equal(unsigned.status, 401);
-  const meta = await call({
-    action: "inspect",
+  const result = await call({
+    action: "process",
     download: `${objectOrigin}/book`,
     format: "pdf",
     hash: createHash("sha256").update(pdf).digest("hex"),
     coverUpload: `${objectOrigin}/cover`,
-  });
-  assert.equal(meta.title, "Local import check");
-  assert.equal(meta.pageCount, 1);
-  assert.ok(uploaded.get("/cover").length > 0);
-  const result = await call({
-    action: "range",
-    download: `${objectOrigin}/book`,
-    format: "pdf",
     start: 0,
-    end: 1,
+    inspect: true,
     bookId,
+    lease,
   });
-  assert.equal(result.count, 1);
+  assert.equal(result.complete, true);
+  assert.equal(result.extractedPages, 45);
+  assert.equal(downloads, 1);
+  const [metadata] =
+    await sql`select title,"pageCount" from books where id=${bookId}`;
+  assert.equal(metadata.title, "Local import check");
+  assert.equal(metadata.pageCount, 45);
+  assert.ok(uploaded.get("/cover").length > 0);
   const paragraphs =
     await sql`select text from source_paragraphs where "bookId"=${bookId}`;
   assert.ok(paragraphs.some((p) => p.text.includes("useful idea")));
   assert.equal(uploaded.has("/source"), false);
   console.log(
-    "Same-origin PDF inspection/extraction and unsigned-request rejection passed.",
+    "Same-origin 45-page import, single-download reuse, and unsigned-request rejection passed.",
   );
 } finally {
   if (app.exitCode === null) {

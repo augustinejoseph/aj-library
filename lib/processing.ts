@@ -1,20 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, or, isNull, lt, inArray, asc } from "drizzle-orm";
+import { and, eq, or, isNull, lt, inArray, asc, gt } from "drizzle-orm";
 import { db } from "./db";
 import { books, runs, results } from "./schema";
 import {
   bookRecord,
-  inspectBook,
-  extractRange,
+  extractCall,
+  ExtractionError,
   finishExtraction,
-  failBook,
   failRun,
   publishRun,
 } from "./jobs";
+import { storage } from "./storage";
 import { prepareStep, generateStep } from "./generation";
 
 // A lease survives an interrupted request; completed work always lives in DB/R2.
-export async function processBook(id: string) {
+export async function processBook(id: string, importOnly = false) {
   const token = randomUUID(),
     deadline = Date.now() + 230000;
   const [claimed] = await db()
@@ -39,28 +39,36 @@ export async function processBook(id: string) {
     while (Date.now() < deadline - 60000) {
       const book = await bookRecord(id);
       if (["queued", "extracting", "converting"].includes(book.status)) {
-        const timeout = Math.min(180000, deadline - Date.now() - 15000);
-        if (!book.pageCount) {
-          await inspectBook(id, timeout);
-          continue;
-        }
-        if (book.status === "queued")
-          await db()
-            .update(books)
-            .set({ status: "extracting" })
-            .where(and(eq(books.id, id), eq(books.status, "queued")));
-        if (book.extractedPages < book.pageCount) {
-          await extractRange(
-            id,
-            book.extractedPages,
-            Math.min(book.pageCount, book.extractedPages + 20),
+        const timeout = Math.min(210000, deadline - Date.now() - 15000);
+        if (book.extractedPages < book.pageCount || !book.pageCount) {
+          const progress = await extractCall(
+            {
+              action: "process",
+              bookId: id,
+              lease: token,
+              download: await storage.read(book.key),
+              format: book.format,
+              hash: book.hash,
+              start: book.extractedPages,
+              inspect: !book.pageCount,
+              coverUpload: !book.pageCount
+                ? await storage.upload(`books/${id}/cover.png`, "image/png")
+                : undefined,
+              budget: Math.min(150, (timeout - 45000) / 1000),
+            },
             timeout,
           );
-          continue;
+          if (progress.stopped || !progress.complete) break;
         }
-        await finishExtraction(id, timeout);
+        await finishExtraction(
+          id,
+          Math.max(1000, deadline - Date.now() - 15000),
+          token,
+        );
+        if (importOnly) break;
         continue;
       }
+      if (importOnly) break;
       if (book.status !== "ready") break;
       const [run] = await db()
         .select()
@@ -92,7 +100,19 @@ export async function processBook(id: string) {
     const message =
       error instanceof Error ? error.message : "Processing failed";
     if (runId) await failRun(runId, message);
-    else await failBook(id, message);
+    else if (error instanceof ExtractionError && error.permanent) {
+      await db()
+        .update(books)
+        .set({ status: "failed", error: message })
+        .where(
+          and(
+            eq(books.id, id),
+            eq(books.processingLease, token),
+            gt(books.processingLeaseUntil, new Date()),
+            inArray(books.status, ["queued", "extracting", "converting"]),
+          ),
+        );
+    }
     throw error;
   } finally {
     await db()

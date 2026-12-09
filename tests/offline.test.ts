@@ -164,3 +164,32 @@ it("deleting a book removes its private cache and queued edits without touching 
   await mergeBooks([book]);
   expect(await database.get("books", book.id)).toBeUndefined();
 });
+
+it("reuses the uploaded original instead of downloading it during offline caching", async () => {
+  const { cacheAsset, cacheBook } = await import("../lib/offline");
+  const original = new Blob(["uploaded original"]);
+  await cacheAsset(`${book.id}:original`, original);
+  const source = { version: "v1", sections: [], warnings: [] };
+  const fetcher = vi.fn(async () => {
+    throw new Error("Original must not be downloaded");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const saved = await cacheBook({ ...book, source });
+  expect(saved.cached).toBe(true);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(
+    await (await local()).get("assets", `${book.id}:original`),
+  ).toBeDefined();
+});
+
+it("merges active-book updates without returning every cached book", async () => {
+  const db = await local();
+  await db.put("books", { ...book, id: "other", title: "Other book" });
+  const updated = await mergeBooks(
+    [{ ...book, title: "Updated title" }],
+    false,
+  );
+  expect(updated.map((entry) => entry.id)).toEqual([book.id]);
+  expect(updated[0].title).toBe("Updated title");
+  expect((await db.get("books", "other"))?.title).toBe("Other book");
+});

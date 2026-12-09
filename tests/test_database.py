@@ -1,4 +1,5 @@
 import os
+import hashlib
 import unittest
 import uuid
 from pathlib import Path
@@ -7,7 +8,7 @@ from urllib.parse import urlparse
 
 import psycopg
 import pymupdf
-from extractor.database import save_range
+from extractor.database import save_range, LeaseLost
 from api.extract import execute
 
 URL = os.environ.get("AJ_LIBRARY_TEST_DB", "")
@@ -115,6 +116,189 @@ class DatabaseTests(unittest.TestCase):
                 ).fetchone()[0],
                 0,
             )
+
+    def import_payload(self, pages=45):
+        doc = pymupdf.open()
+        for n in range(pages):
+            doc.new_page().insert_text((72, 72), f"Useful searchable passage {n}.")
+        data = doc.tobytes()
+        token = str(uuid.uuid4())
+        with psycopg.connect(URL) as conn:
+            conn.execute(
+                "UPDATE books SET status='queued', \"processingLease\"=%s, "
+                "\"processingLeaseUntil\"=now()+interval '330 seconds' WHERE id=%s",
+                (token, self.book),
+            )
+        return data, {
+            "action": "process",
+            "bookId": self.book,
+            "lease": token,
+            "download": "signed-book",
+            "coverUpload": "signed-cover",
+            "format": "pdf",
+            "hash": hashlib.sha256(data).hexdigest(),
+            "start": 0,
+            "inspect": True,
+        }
+
+    def test_multi_batch_import_downloads_and_opens_once(self):
+        from extractor.core import open_book
+
+        data, payload = self.import_payload()
+        with (
+            patch("api.extract.transfer", return_value=data) as transfer,
+            patch("api.extract.open_book", wraps=open_book) as opened,
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+        ):
+            self.assertEqual(execute(payload), {"complete": True, "extractedPages": 45})
+        opened.assert_called_once()
+        self.assertEqual(
+            [call.args[0] for call in transfer.call_args_list],
+            ["signed-book", "signed-cover"],
+        )
+        with psycopg.connect(URL) as conn:
+            self.assertEqual(
+                conn.execute(
+                    'SELECT count(*) FROM source_sections WHERE "bookId"=%s',
+                    (self.book,),
+                ).fetchone()[0],
+                45,
+            )
+            self.assertEqual(
+                conn.execute(
+                    'SELECT count(*) FROM extraction_batches WHERE "bookId"=%s',
+                    (self.book,),
+                ).fetchone()[0],
+                3,
+            )
+
+    def test_worker_failure_resumes_committed_checkpoint(self):
+        data, payload = self.import_payload()
+
+        def interrupted(*args):
+            if args[2] == 20:
+                raise ConnectionError("Interrupted after first commit")
+            return save_range(*args)
+
+        with (
+            patch("api.extract.transfer", return_value=data),
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+        ):
+            with patch("api.extract.save_range", side_effect=interrupted):
+                with self.assertRaises(ConnectionError):
+                    execute(payload)
+            with psycopg.connect(URL) as conn:
+                self.assertEqual(
+                    conn.execute(
+                        'SELECT "extractedPages" FROM books WHERE id=%s', (self.book,)
+                    ).fetchone()[0],
+                    20,
+                )
+            payload.update(start=20, inspect=False)
+            self.assertTrue(execute(payload)["complete"])
+            # Duplicate checkpoint writes preserve existing data.
+            payload.update(start=0)
+            self.assertTrue(execute(payload)["complete"])
+        with psycopg.connect(URL) as conn:
+            self.assertEqual(
+                conn.execute(
+                    'SELECT count(*) FROM source_sections WHERE "bookId"=%s',
+                    (self.book,),
+                ).fetchone()[0],
+                45,
+            )
+
+    def test_cancelled_or_expired_worker_cannot_save(self):
+        data, payload = self.import_payload(1)
+        with psycopg.connect(URL) as conn:
+            conn.execute(
+                "UPDATE books SET status='cancelled' WHERE id=%s", (self.book,)
+            )
+        with (
+            patch("api.extract.transfer") as transfer,
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+        ):
+            self.assertEqual(execute(payload), {"stopped": True})
+            transfer.assert_not_called()
+        with psycopg.connect(URL) as conn:
+            conn.execute(
+                "UPDATE books SET status='queued', \"processingLeaseUntil\"=now()-interval '1 second' WHERE id=%s",
+                (self.book,),
+            )
+        with self.assertRaises(LeaseLost):
+            save_range(URL, self.book, 0, 1, [], token=payload["lease"])
+
+    def test_deadline_returns_checkpoint_for_continuation(self):
+        data, payload = self.import_payload()
+        clock = [0]
+
+        def checkpoint(*args):
+            save_range(*args)
+            clock[0] = 2
+
+        with (
+            patch("api.extract.transfer", return_value=data),
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+            patch("api.extract.time.monotonic", side_effect=lambda: clock[0]),
+            patch("api.extract.save_range", side_effect=checkpoint),
+        ):
+            self.assertEqual(
+                execute({**payload, "budget": 1}),
+                {"complete": False, "extractedPages": 20},
+            )
+
+    def test_cancellation_during_extraction_rolls_back_uncommitted_batch(self):
+        from extractor.core import extract
+
+        data, payload = self.import_payload()
+
+        def cancelled(doc, start, end, cache):
+            sections = extract(doc, start, end, cache)
+            with psycopg.connect(URL) as conn:
+                conn.execute(
+                    "UPDATE books SET status='cancelled' WHERE id=%s", (self.book,)
+                )
+            return sections
+
+        with (
+            patch("api.extract.transfer", return_value=data),
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+            patch("api.extract.extract", side_effect=cancelled),
+        ):
+            self.assertEqual(execute(payload), {"stopped": True})
+        with psycopg.connect(URL) as conn:
+            self.assertEqual(
+                conn.execute(
+                    'SELECT count(*) FROM source_sections WHERE "bookId"=%s',
+                    (self.book,),
+                ).fetchone()[0],
+                0,
+            )
+
+    def test_mobi_conversion_reuses_saved_sections_without_downloading_original(self):
+        data, payload = self.import_payload(1)
+        with (
+            patch("api.extract.transfer", return_value=data),
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+        ):
+            execute(payload)
+        with (
+            patch("api.extract.transfer") as transfer,
+            patch("api.extract.config", return_value={"DATABASE_URL": URL}),
+        ):
+            execute(
+                {
+                    "action": "convert_saved",
+                    "bookId": self.book,
+                    "lease": payload["lease"],
+                    "title": "Book",
+                    "author": "Author",
+                    "upload": "converted-epub",
+                }
+            )
+        transfer.assert_called_once()
+        self.assertEqual(transfer.call_args.args[0], "converted-epub")
+        self.assertIn(b"PK", transfer.call_args.args[1][:4])
 
     def test_existing_json_results_survive_schema_migration(self):
         name = "library_migration_" + uuid.uuid4().hex

@@ -32,6 +32,30 @@ class ExtractTests(unittest.TestCase):
             self.assertEqual(first[0]["chapter"], "Learning")
             self.assertTrue(first[0]["paragraphs"][0]["bbox"])
 
+    def test_large_images_are_bounded_and_repeated_images_reuse_conversion(self):
+        from unittest.mock import patch
+        from extractor.core import image_uri
+        import base64
+
+        pix = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 4000, 2000), False)
+        pix.clear_with(200)
+        image = pix.tobytes("png")
+        uri = image_uri(image)
+        resized = pymupdf.Pixmap(base64.b64decode(uri.split(",", 1)[1]))
+        self.assertEqual((resized.width, resized.height), (1400, 700))
+        doc = pymupdf.open()
+        for _ in range(2):
+            page = doc.new_page()
+            page.insert_image(page.rect, stream=image)
+        cache = {}
+        with patch("extractor.core.image_uri", wraps=image_uri) as converted:
+            first = extract(doc, 0, 1, cache)
+            second = extract(doc, 1, 2, cache)
+        converted.assert_called_once()
+        self.assertEqual(
+            first[0]["paragraphs"][0]["image"], second[0]["paragraphs"][0]["image"]
+        )
+
     def test_encrypted_pdf_rejected(self):
         with pymupdf.open(stream=self.pdf(), filetype="pdf") as doc:
             data = doc.tobytes(

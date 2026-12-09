@@ -10,7 +10,7 @@ from api.extract import handler, config
 
 
 class EndpointTests(unittest.TestCase):
-    def call(self, signature=None, stamp=None):
+    def call(self, signature=None, stamp=None, error=None):
         body = b'{"action":"inspect"}'
         stamp = str(int(time.time())) if stamp is None else stamp
         request = Mock()
@@ -25,6 +25,7 @@ class EndpointTests(unittest.TestCase):
             patch("api.extract.config", return_value={"AUTH_SECRET": "s" * 32}),
             patch("api.extract.execute", return_value={"ok": True}) as execute,
         ):
+            execute.side_effect = error
             handler.do_POST(request)
             return request, execute
 
@@ -46,6 +47,20 @@ class EndpointTests(unittest.TestCase):
         request, execute = self.call(signature, "0")
         request.send_response.assert_called_with(401)
         execute.assert_not_called()
+
+    def test_invalid_books_are_permanent_but_transient_errors_retry(self):
+        stamp = str(int(time.time()))
+        signature = hmac.new(
+            b"s" * 32,
+            b"aj-library-extractor:" + stamp.encode() + b"." + b'{"action":"inspect"}',
+            hashlib.sha256,
+        ).hexdigest()
+        for error, status in [
+            (ValueError("Invalid file"), 422),
+            (ConnectionError("Offline"), 503),
+        ]:
+            request, _ = self.call(signature, stamp, error)
+            request.send_response.assert_called_with(status)
 
 
 class ConfigTests(unittest.TestCase):

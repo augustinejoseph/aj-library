@@ -43,8 +43,16 @@ def validate_bytes(data, kind):
 
 
 def open_book(data, kind):
-    validate_bytes(data, kind)
-    doc = pymupdf.open(stream=data, filetype=kind)
+    try:
+        validate_bytes(data, kind)
+        doc = pymupdf.open(stream=data, filetype=kind)
+    except (
+        pymupdf.FileDataError,
+        zipfile.BadZipFile,
+        KeyError,
+        ET.ParseError,
+    ) as error:
+        raise ValueError("Book is malformed or unsupported") from error
     if doc.needs_pass:
         doc.close()
         raise ValueError("Encrypted books are not supported")
@@ -57,13 +65,16 @@ def open_book(data, kind):
 def image_uri(image):
     pix = pymupdf.Pixmap(image)
     if pix.width > 1400 or pix.height > 1400:
-        pix = pymupdf.Pixmap(pix, max(1, pix.width // 2), max(1, pix.height // 2), None)
+        scale = min(1400 / pix.width, 1400 / pix.height)
+        pix = pymupdf.Pixmap(
+            pix, max(1, int(pix.width * scale)), max(1, int(pix.height * scale)), None
+        )
     if pix.colorspace and pix.colorspace.n > 3:
         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
     return "data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode()
 
 
-def extract(doc, start, end):
+def extract(doc, start, end, image_cache=None):
     sections = []
     toc = [row for row in doc.get_toc() if row[2] > 0]
     for n in range(start, min(end, doc.page_count)):
@@ -84,7 +95,18 @@ def extract(doc, start, end):
             elif block["type"] == 1:
                 if len(block["image"]) <= 5 * 1024 * 1024:
                     try:
-                        item["image"] = image_uri(block["image"])
+                        key = hashlib.sha256(block["image"]).digest()
+                        cached = (
+                            image_cache.get(key) if image_cache is not None else None
+                        )
+                        item["image"] = cached or image_uri(block["image"])
+                        if (
+                            image_cache is not None
+                            and len(item["image"]) <= 1024 * 1024
+                        ):
+                            if len(image_cache) >= 8:
+                                image_cache.pop(next(iter(image_cache)))
+                            image_cache[key] = item["image"]
                     except Exception:
                         warnings.append(
                             "An illustration could not be extracted; inspect the original."
@@ -122,24 +144,28 @@ def inspect(data, kind, expected_hash):
     if hashlib.sha256(data).hexdigest() != expected_hash:
         raise ValueError("Uploaded file hash does not match; upload it again")
     with open_book(data, kind) as doc:
-        meta = doc.metadata or {}
-        cover = (
-            doc[0]
-            .get_pixmap(
-                matrix=pymupdf.Matrix(
-                    min(300 / doc[0].rect.width, 400 / doc[0].rect.height),
-                    min(300 / doc[0].rect.width, 400 / doc[0].rect.height),
-                )
+        return inspect_document(doc)
+
+
+def inspect_document(doc):
+    meta = doc.metadata or {}
+    cover = (
+        doc[0]
+        .get_pixmap(
+            matrix=pymupdf.Matrix(
+                min(300 / doc[0].rect.width, 400 / doc[0].rect.height),
+                min(300 / doc[0].rect.width, 400 / doc[0].rect.height),
             )
-            .tobytes("png")
         )
-        return {
-            "pageCount": doc.page_count,
-            "title": meta.get("title") or "",
-            "author": meta.get("author") or "",
-            "toc": doc.get_toc(),
-            "cover": cover,
-        }
+        .tobytes("png")
+    )
+    return {
+        "pageCount": doc.page_count,
+        "title": meta.get("title") or "",
+        "author": meta.get("author") or "",
+        "toc": doc.get_toc(),
+        "cover": cover,
+    }
 
 
 def make_epub(sections, title, author):

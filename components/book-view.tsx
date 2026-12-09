@@ -43,6 +43,7 @@ import {
   type Annotation,
 } from "@/lib/model";
 import type { Run } from "@/lib/schema";
+import { ImportPdfReader } from "./import-pdf-reader";
 import { PdfPage } from "./pdf-page";
 type Attempt = {
   id: string;
@@ -724,6 +725,33 @@ export function BookView({
               Retry import
             </button>
           )}
+          {tab === "read" &&
+            book.format === "pdf" &&
+            book.pageCount > 0 &&
+            [
+              "queued",
+              "extracting",
+              "converting",
+              "failed",
+              "cancelled",
+            ].includes(book.status) && (
+              <ImportPdfReader
+                key={book.id}
+                id={book.id}
+                pageCount={book.pageCount}
+                initialPage={
+                  Number(state.progress.original?.location?.replace("p", "")) ||
+                  1
+                }
+                online={online}
+                theme={theme}
+                onPage={(page) =>
+                  work(() =>
+                    progress("original", `p${page}`, page / book.pageCount),
+                  )
+                }
+              />
+            )}
         </div>
       ) : (
         <>

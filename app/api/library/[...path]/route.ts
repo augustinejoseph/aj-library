@@ -17,6 +17,7 @@ import { privateJson } from "@/lib/private-json";
 import { sourceFor, versionData } from "@/lib/jobs";
 import { models, estimate, PROMPT_VERSION } from "@/lib/ai";
 import { signQuote, readQuote } from "@/lib/quotes";
+import { backgroundImportsEnabled, requestImport } from "@/lib/import-queue";
 import { processBook } from "@/lib/processing";
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -82,6 +83,7 @@ async function handle(
         return Response.json(
           library.map((book) => ({
             ...book,
+            backgroundImport: backgroundImportsEnabled(),
             processing:
               pending.has(book.id) ||
               ["queued", "extracting", "converting"].includes(book.status),
@@ -127,10 +129,16 @@ async function handle(
               .from(books)
               .where(and(eq(books.owner, owner), eq(books.hash, data.hash)))
           )[0];
-        if (existing.status !== "uploading")
-          return Response.json({ book: existing, duplicate: true });
+        if (existing.status !== "uploading") {
+          if (["queued", "extracting", "converting"].includes(existing.status))
+            await requestImport(existing.id);
+          return Response.json({
+            book: { ...existing, backgroundImport: backgroundImportsEnabled() },
+            duplicate: true,
+          });
+        }
         return Response.json({
-          book: existing,
+          book: { ...existing, backgroundImport: backgroundImportsEnabled() },
           uploadUrl: await storage.upload(
             existing.key,
             mimeTypes[existing.format as keyof typeof mimeTypes],
@@ -190,11 +198,30 @@ async function handle(
         return Response.json({ ok: true });
       }
     }
+    if (p[2] === "status" && method === "GET") {
+      const [active] = await db()
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(eq(runs.bookId, id), inArray(runs.status, ["queued", "running"])),
+        )
+        .limit(1);
+      return Response.json({
+        ...book,
+        backgroundImport: backgroundImportsEnabled(),
+        processing:
+          !!active ||
+          ["queued", "extracting", "converting"].includes(book.status),
+      });
+    }
     if (p[2] === "process" && method === "POST")
       return Response.json(await processBook(id));
     if (p[2] === "finalize" && method === "POST") {
-      if (book.status !== "uploading")
+      if (book.status !== "uploading") {
+        if (["queued", "extracting", "converting"].includes(book.status))
+          await requestImport(id);
         return Response.json({ book, duplicate: true });
+      }
       const head = await storage.head(book.key);
       if (head.ContentLength !== book.size) {
         await storage.remove(book.key);
@@ -204,6 +231,7 @@ async function handle(
         .update(books)
         .set({ status: "queued", error: null })
         .where(and(eq(books.id, id), eq(books.status, "uploading")));
+      await requestImport(id);
       return Response.json({ ok: true });
     }
     if (p[2] === "cancel-import" && method === "POST") {
@@ -232,6 +260,7 @@ async function handle(
         .returning();
       if (!claimed)
         throw new Error("Only a failed or cancelled import can be retried");
+      await requestImport(id);
       return Response.json({ ok: true });
     }
     if (p[2] === "source" && method === "GET")

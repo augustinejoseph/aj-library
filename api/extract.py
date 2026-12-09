@@ -5,9 +5,10 @@ import json
 import os
 import re
 import time
+import sys
 import urllib.request
-from extractor.core import inspect, open_book, extract, make_epub
-from extractor.database import save_range
+from extractor.core import inspect, inspect_document, open_book, extract, make_epub
+from extractor.database import save_range, saved_sections, check_lease, LeaseLost
 
 
 # Node tooling and the deployed Python function use the same APP_CONFIG contract.
@@ -48,7 +49,119 @@ def transfer(url, body=None, mime=None):
         return response.read(104857601) if body is None else None
 
 
+def process_import(payload):
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    started = time.monotonic()
+    # Leave time for a slow final checkpoint and the caller's finalization.
+    deadline = started + min(150, max(1, float(payload.get("budget", 150))))
+    book_id, token = payload["bookId"], payload["lease"]
+    timings = {"event": "book_import", "bookId": book_id, "batches": 0}
+    try:
+        with psycopg.connect(
+            config()["DATABASE_URL"],
+            connect_timeout=15,
+            prepare_threshold=None,
+            autocommit=True,
+        ) as conn:
+
+            def renew():
+                with conn.transaction(), conn.cursor() as cur:
+                    check_lease(cur, book_id, token)
+                    cur.execute(
+                        'UPDATE books SET "processingLeaseUntil"=now()+make_interval(secs=>330) WHERE id=%s',
+                        (book_id,),
+                    )
+
+            renew()
+            timings["connectMs"] = round((time.monotonic() - started) * 1000)
+            stage = time.monotonic()
+            data = transfer(payload["download"])
+            timings["downloadMs"] = round((time.monotonic() - stage) * 1000)
+            timings["downloadBytes"] = len(data)
+            if len(data) > int(config().get("MAX_UPLOAD_BYTES", "104857600")):
+                raise ValueError("Book exceeds upload limit")
+            if hashlib.sha256(data).hexdigest() != payload["hash"]:
+                raise ValueError("Uploaded file hash does not match; upload it again")
+            opened = time.monotonic()
+            with open_book(data, payload["format"]) as doc:
+                timings["openMs"] = round((time.monotonic() - opened) * 1000)
+                if payload["inspect"]:
+                    stage = time.monotonic()
+                    metadata = inspect_document(doc)
+                    transfer(payload["coverUpload"], metadata.pop("cover"), "image/png")
+                    with conn.transaction(), conn.cursor() as cur:
+                        check_lease(cur, book_id, token)
+                        cur.execute(
+                            'UPDATE books SET "pageCount"=%s,metadata=%s,'
+                            "title=coalesce(%s,title),"
+                            "author=coalesce(%s,author),status=%s,error=NULL WHERE id=%s",
+                            (
+                                metadata["pageCount"],
+                                Jsonb(metadata),
+                                metadata["title"] or None,
+                                metadata["author"] or None,
+                                "extracting",
+                                book_id,
+                            ),
+                        )
+                    timings["inspectMs"] = round((time.monotonic() - stage) * 1000)
+                start = int(payload["start"])
+                image_cache = {}
+                timings["extractMs"], timings["writeMs"] = 0, 0
+                estimated_batch = 0
+                while (
+                    start < doc.page_count
+                    and time.monotonic() + estimated_batch < deadline
+                ):
+                    batch_started = time.monotonic()
+                    renew()
+                    end = min(start + 20, doc.page_count)
+                    stage = time.monotonic()
+                    sections = extract(doc, start, end, image_cache)
+                    timings["extractMs"] += round((time.monotonic() - stage) * 1000)
+                    stage = time.monotonic()
+                    save_range(None, book_id, start, end, sections, conn, token)
+                    timings["writeMs"] += round((time.monotonic() - stage) * 1000)
+                    timings["batches"] += 1
+                    estimated_batch = max(1, (time.monotonic() - batch_started) * 1.25)
+                    start = end
+                return {"complete": start >= doc.page_count, "extractedPages": start}
+    except LeaseLost:
+        return {"stopped": True}
+    finally:
+        if sys.platform != "win32":
+            import resource
+
+            timings["processPeakRssBytes"] = resource.getrusage(
+                resource.RUSAGE_SELF
+            ).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        timings["totalMs"] = round((time.monotonic() - started) * 1000)
+        print(json.dumps(timings), file=sys.stderr, flush=True)
+
+
+def convert_saved(payload):
+    import psycopg
+
+    with psycopg.connect(config()["DATABASE_URL"], autocommit=True) as conn:
+        with conn.transaction(), conn.cursor() as cur:
+            check_lease(cur, payload["bookId"], payload["lease"])
+        sections = saved_sections(conn, payload["bookId"])
+        if len(sections) > 1000:
+            raise ValueError("MOBI conversion is limited to 1000 extracted pages")
+        content = make_epub(sections, payload["title"], payload["author"])
+        with conn.transaction(), conn.cursor() as cur:
+            check_lease(cur, payload["bookId"], payload["lease"])
+        transfer(payload["upload"], content, "application/epub+zip")
+        return {"converted": True}
+
+
 def execute(payload):
+    if payload["action"] == "process":
+        return process_import(payload)
+    if payload["action"] == "convert_saved":
+        return convert_saved(payload)
     data = transfer(payload["download"])
     if len(data) > int(config().get("MAX_UPLOAD_BYTES", "104857600")):
         raise ValueError("Book exceeds upload limit")
@@ -108,10 +221,8 @@ class handler(BaseHTTPRequestHandler):
             result = {"error": str(e)}
             self.send_response(422)
         except Exception:
-            result = {
-                "error": "Book processing failed. The file may be malformed, protected, or unsupported."
-            }
-            self.send_response(422)
+            result = {"error": "Book processing was interrupted. It will be retried."}
+            self.send_response(503)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

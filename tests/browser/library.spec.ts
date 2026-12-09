@@ -92,6 +92,28 @@ const cards = [
     gaps: [],
   },
 ];
+function pdfFixture() {
+  const stream = "BT /F1 18 Tf 40 100 Td (An offline PDF fixture) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
+    .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return pdf;
+}
 async function mockLibrary(
   page: import("@playwright/test").Page,
   processing = false,
@@ -140,6 +162,7 @@ async function mockLibrary(
             },
           ]
         : [book];
+    else if (p.endsWith("/status")) data = book;
     else if (p.endsWith("/process")) {
       book.processing = false;
       data = { busy: false };
@@ -238,7 +261,10 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
   await openBook(page);
-  await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
+  await expect(page.locator(".offline-save")).toHaveAttribute(
+    "title",
+    "Saved offline",
+  );
   await chooseView(page, "Idea cards");
   await expect(
     page.getByRole("heading", { name: "Practice with intention" }),
@@ -334,6 +360,47 @@ test("resumes pending processing through the app API after opening the library",
   await page.goto("/");
   await request;
   await expect(page.locator(".library-tools")).toBeVisible();
+});
+
+test("background imports show the original PDF before extraction and reuse it when ready", async ({
+  page,
+}) => {
+  const book = await mockLibrary(page, true, false, "pdf");
+  Object.assign(book, {
+    status: "extracting",
+    backgroundImport: true,
+    extractedPages: 0,
+    activeVersion: null,
+    sourceVersion: null,
+  });
+  let processingRequests = 0;
+  let originalDownloads = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/process")) processingRequests++;
+    if (request.url().endsWith("/test-original")) originalDownloads++;
+  });
+  await page.route("**/test-original", (route) =>
+    route.fulfill({ body: pdfFixture(), contentType: "application/pdf" }),
+  );
+  await page.goto(`/books/${id}/read`);
+  const preview = page.locator(".import-pdf-reader");
+  await expect(preview).toBeVisible();
+  await expect(preview.locator("canvas")).toHaveAttribute("width", "600");
+  await expect(preview.getByText("Page 1 of 1")).toBeVisible();
+  Object.assign(book, {
+    status: "ready",
+    sourceVersion: "source-1",
+    processing: false,
+  });
+  await expect(page.locator(".reflow")).toContainText(
+    "Practice strengthens recall",
+  );
+  await expect(page.locator(".offline-save")).toHaveAttribute(
+    "title",
+    "Saved offline",
+  );
+  expect(processingRequests).toBe(0);
+  expect(originalDownloads).toBe(1);
 });
 
 test("mobile reader keeps contents collapsed and actions compact", async ({
@@ -1234,7 +1301,18 @@ test("book upload shows transfer progress until finalization", async ({
   await page.addInitScript(() =>
     localStorage.setItem("aj-library-theme", "dark"),
   );
+  let originalDownloads = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/test-original")) originalDownloads++;
+  });
   await mockLibrary(page);
+  await page.route("**/api/library/books/*/file?kind=cover", (route) =>
+    route.fulfill({
+      json: {
+        url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jKZkAAAAASUVORK5CYII=",
+      },
+    }),
+  );
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
   await page.route("**/api/library/books", async (route) => {
@@ -1277,6 +1355,11 @@ test("book upload shows transfer progress until finalization", async ({
   await expect(
     page.getByRole("progressbar", { name: "Book upload progress" }),
   ).toHaveCount(0);
+  await expect(page.locator(".offline-save")).toHaveAttribute(
+    "title",
+    "Saved offline",
+  );
+  expect(originalDownloads).toBe(0);
 });
 
 test("PDF rendering survives an offline reload after saving the book", async ({
@@ -1284,46 +1367,25 @@ test("PDF rendering survives an offline reload after saving the book", async ({
   context,
 }) => {
   await mockLibrary(page, false, false, "pdf");
-  const stream = "BT /F1 18 Tf 40 100 Td (An offline PDF fixture) Tj ET";
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets = [0];
-  objects.forEach((object, index) => {
-    offsets.push(pdf.length);
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets
-    .slice(1)
-    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
-    .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const pdf = pdfFixture();
   await page.route("**/test-original", (route) =>
     route.fulfill({ body: pdf, contentType: "application/pdf" }),
   );
   await page.goto("/");
   await openBook(page);
-  await expect(page.getByText("Saved offline", { exact: true })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  const view = await page
-    .getByRole("button", { name: "Book view", exact: true })
-    .boundingBox();
-  const contents = await page
-    .getByRole("button", { name: "Contents", exact: true })
-    .boundingBox();
-  expect(contents!.y).toBeGreaterThan(view!.y);
-  await expect(page.locator(".reader-toolbar")).toHaveCSS(
-    "border-bottom-width",
-    "0px",
+  await expect(page.locator(".offline-save")).toHaveAttribute(
+    "title",
+    "Saved offline",
   );
-  const toolbar = await page.locator(".reader-toolbar").boundingBox();
-  const controls = await page.locator(".reader-settings").boundingBox();
-  expect(controls!.y).toBeGreaterThan(toolbar!.y + toolbar!.height);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const backdrop = page.getByRole("button", {
+    name: "Close sidebar from outside",
+    exact: true,
+  });
+  if (await backdrop.isVisible())
+    await backdrop.click({ position: { x: 388, y: 400 } });
+  await expect(backdrop).toBeHidden();
+  await showReaderPill(page);
   for (const [mode, expected] of [
     ["Dark", [32, 37, 38]],
     ["Paper", [250, 241, 223]],

@@ -14,6 +14,7 @@ export type CachedBook = Omit<Book, "createdAt"> & {
   versions?: Record<string, SectionCards[]>;
   cached?: boolean;
   processing?: boolean;
+  backgroundImport?: boolean;
 };
 interface Local extends DBSchema {
   books: { key: string; value: CachedBook };
@@ -60,7 +61,7 @@ export async function clearPrivate() {
     channel.close();
   }
 }
-export async function mergeBooks(remote: CachedBook[]) {
+export async function mergeBooks(remote: CachedBook[], returnAll = true) {
   const db = await local(),
     tx = db.transaction(["books", "queue", "meta"], "readwrite");
   if (!(await tx.objectStore("meta").get("owner"))) {
@@ -70,6 +71,7 @@ export async function mergeBooks(remote: CachedBook[]) {
   const pending = (await tx.objectStore("queue").getAll()).sort(
     (a, b) => a.order - b.order,
   );
+  const updates: CachedBook[] = [];
   for (const book of remote) {
     if (await tx.objectStore("meta").get(`deleted-book:${book.id}`)) continue;
     const old = await tx.objectStore("books").get(book.id);
@@ -85,8 +87,9 @@ export async function mergeBooks(remote: CachedBook[]) {
     if (book.activeVersion && !merged.versions?.[book.activeVersion])
       merged.cached = false;
     await tx.objectStore("books").put(merged);
+    updates.push(merged);
   }
-  const all = await tx.objectStore("books").getAll();
+  const all = returnAll ? await tx.objectStore("books").getAll() : updates;
   await tx.done;
   return all;
 }

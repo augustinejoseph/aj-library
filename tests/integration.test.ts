@@ -341,7 +341,7 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       "fetch",
       vi.fn(async (_url, init) => {
         const payload = JSON.parse(init.body);
-        if (payload.action === "range") {
+        if (payload.action === "process") {
           const importedId = payload.bookId;
           await db().insert(sourceSections).values({
             bookId: importedId,
@@ -365,7 +365,16 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
           await db()
             .insert(extractionBatches)
             .values({ bookId: importedId, start: 0, end: 1, bytes: 100 });
-          return Response.json({ count: 1 });
+          await db()
+            .update(books)
+            .set({
+              pageCount: 1,
+              extractedPages: 1,
+              title: "Imported book",
+              status: "extracting",
+            })
+            .where(eq(books.id, importedId));
+          return Response.json({ complete: true, extractedPages: 1 });
         }
         return Response.json({
           pageCount: 1,

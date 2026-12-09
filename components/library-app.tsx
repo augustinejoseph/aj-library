@@ -274,17 +274,35 @@ export function LibraryApp() {
       window.removeEventListener("offline", off);
     };
   }, []);
+  const activeImportIds = books
+    .filter((book) => book.processing)
+    .map((book) => book.id)
+    .join("|");
+  const clientJobIds = books
+    .filter(
+      (book) =>
+        book.processing && (!book.backgroundImport || book.status === "ready"),
+    )
+    .map((book) => book.id)
+    .join("|");
   useEffect(() => {
-    if (session !== "ready" || !online) return;
+    if (session !== "ready" || !online || !clientJobIds) return;
     let stopped = false;
+    let pending = false;
     let timer: ReturnType<typeof setTimeout>;
     async function advance() {
+      if (stopped || pending) return;
+      clearTimeout(timer);
+      pending = true;
+      let delay = 15000;
       try {
         if (document.hidden) return;
-        const cached = await (await local()).getAll("books");
-        for (const book of cached.filter((b) => b.processing)) {
+        for (const id of clientJobIds.split("|")) {
           if (stopped) break;
-          await api(`books/${book.id}/process`, { method: "POST" });
+          const result = await api<{ busy: boolean }>(`books/${id}/process`, {
+            method: "POST",
+          });
+          delay = result.busy ? 5000 : 1000;
           if (!stopped) await refresh();
         }
       } catch (error) {
@@ -295,15 +313,54 @@ export function LibraryApp() {
               : "Processing paused; reopen the app to resume",
           );
       } finally {
-        if (!stopped) timer = setTimeout(advance, 15000);
+        pending = false;
+        if (!stopped) timer = setTimeout(advance, delay);
       }
     }
     void advance();
+    document.addEventListener("visibilitychange", advance);
     return () => {
       stopped = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", advance);
     };
-  }, [session, online]);
+  }, [session, online, clientJobIds]);
+  useEffect(() => {
+    if (session !== "ready" || !online || !activeImportIds) return;
+    let stopped = false;
+    let pending = false;
+    async function poll() {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const updates = await Promise.all(
+          activeImportIds
+            .split("|")
+            .map((id) => api<CachedBook>(`books/${id}/status`)),
+        );
+        if (stopped) return;
+        const merged = new Map(
+          (await mergeBooks(updates, false)).map((book) => [book.id, book]),
+        );
+        if (!stopped)
+          setBooks((current) =>
+            current.map((book) => merged.get(book.id) || book),
+          );
+      } catch {
+        /* The regular refresh displays connection errors. */
+      } finally {
+        pending = false;
+      }
+    }
+    void poll();
+    const timer = setInterval(() => void poll(), 3000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [session, online, activeImportIds]);
   useEffect(() => {
     if (session !== "ready" || !online) return;
     const timer = setInterval(() => {
@@ -374,12 +431,20 @@ export function LibraryApp() {
         setUploadProgress({ label: "Finishing upload…" });
         await api(`books/${result.book.id}/finalize`, { method: "POST" });
       }
+      // The selected file is already the original; quota failures must not undo an upload.
+      try {
+        await cacheAsset(`${result.book.id}:original`, file);
+      } catch {
+        /* The reader can download it later if browser storage is full. */
+      }
       await refresh();
       setSelected(result.book.id);
       setMessage(
         result.duplicate
           ? "This book is already in your library."
-          : "Book added. Extraction progresses while the app is open; AI generation starts only when you choose.",
+          : result.book.backgroundImport
+            ? "Book uploaded. Processing will continue even if you close this tab."
+            : "Book uploaded. Keep the app open until extraction finishes.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

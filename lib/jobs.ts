@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { and, eq, asc, sql, inArray, ne } from "drizzle-orm";
+import { and, eq, asc, sql, inArray, ne, gt } from "drizzle-orm";
 import { db } from "./db";
 import {
   books,
@@ -65,6 +65,14 @@ export async function sourceFor(id: string): Promise<Source> {
     })),
   };
 }
+export class ExtractionError extends Error {
+  constructor(
+    message: string,
+    public permanent: boolean,
+  ) {
+    super(message);
+  }
+}
 export async function extractCall(
   payload: Record<string, unknown>,
   timeout = 180000,
@@ -96,85 +104,25 @@ export async function extractCall(
   });
   const result = await response.json();
   if (!response.ok)
-    throw new Error(result.error || "Extraction service failed");
+    throw new ExtractionError(
+      result.error || "Extraction service failed",
+      response.status === 422,
+    );
   return result;
 }
-export async function inspectBook(id: string, timeout?: number) {
-  const book = await bookRecord(id);
-  if (book.status === "ready") return book.pageCount;
-  if (book.status === "cancelled") return 0;
-  await db()
-    .update(books)
-    .set({ status: "extracting", error: null })
-    .where(and(eq(books.id, id), ne(books.status, "cancelled")));
-  const metadata = await extractCall(
-    {
-      action: "inspect",
-      download: await storage.read(book.key),
-      format: book.format,
-      hash: book.hash,
-      coverUpload: await storage.upload(`books/${id}/cover.png`, "image/png"),
-    },
-    timeout,
-  );
-  await db()
-    .update(books)
-    .set({
-      pageCount: metadata.pageCount,
-      metadata,
-      title: metadata.title || book.title,
-      author: metadata.author || book.author,
-    })
-    .where(eq(books.id, id));
-  return metadata.pageCount as number;
-}
-export async function extractRange(
+export async function finishExtraction(
   id: string,
-  start: number,
-  end: number,
-  timeout?: number,
+  timeout: number,
+  lease: string,
 ) {
   const book = await bookRecord(id);
-  const [batch] = await db()
-    .select()
-    .from(extractionBatches)
-    .where(
-      and(eq(extractionBatches.bookId, id), eq(extractionBatches.start, start)),
-    );
-  if (batch && batch.end >= end) {
-    await db()
-      .update(books)
-      .set({ extractedPages: sql`greatest(${books.extractedPages},${end})` })
-      .where(eq(books.id, id));
+  if (
+    book.status === "cancelled" ||
+    book.processingLease !== lease ||
+    !book.processingLeaseUntil ||
+    book.processingLeaseUntil <= new Date()
+  )
     return;
-  }
-  await extractCall(
-    {
-      action: "range",
-      bookId: id,
-      download: await storage.read(book.key),
-      format: book.format,
-      start,
-      end,
-    },
-    timeout,
-  );
-  const [saved] = await db()
-    .select()
-    .from(extractionBatches)
-    .where(
-      and(eq(extractionBatches.bookId, id), eq(extractionBatches.start, start)),
-    );
-  if (!saved || saved.end < end)
-    throw new Error("Extraction batch was not saved");
-  await db()
-    .update(books)
-    .set({ extractedPages: sql`greatest(${books.extractedPages},${end})` })
-    .where(eq(books.id, id));
-}
-export async function finishExtraction(id: string, timeout?: number) {
-  const book = await bookRecord(id);
-  if (book.status === "cancelled") return;
   const batches = await db()
     .select()
     .from(extractionBatches)
@@ -198,8 +146,9 @@ export async function finishExtraction(id: string, timeout?: number) {
     )
     .limit(1);
   if (!text)
-    throw new Error(
+    throw new ExtractionError(
       "No usable text found. Scanned books require OCR, which is not enabled.",
+      true,
     );
   const version = `${book.hash}:extract-v1`;
 
@@ -208,11 +157,19 @@ export async function finishExtraction(id: string, timeout?: number) {
     await db()
       .update(books)
       .set({ status: "converting" })
-      .where(and(eq(books.id, id), ne(books.status, "cancelled")));
+      .where(
+        and(
+          eq(books.id, id),
+          inArray(books.status, ["queued", "extracting", "converting"]),
+          eq(books.processingLease, lease),
+          gt(books.processingLeaseUntil, new Date()),
+        ),
+      );
     await extractCall(
       {
-        action: "convert",
-        download: await storage.read(book.key),
+        action: "convert_saved",
+        bookId: id,
+        lease,
         format: "mobi",
         title: book.title,
         author: book.author,
@@ -234,7 +191,14 @@ export async function finishExtraction(id: string, timeout?: number) {
       ],
       error: null,
     })
-    .where(and(eq(books.id, id), ne(books.status, "cancelled")));
+    .where(
+      and(
+        eq(books.id, id),
+        inArray(books.status, ["queued", "extracting", "converting"]),
+        eq(books.processingLease, lease),
+        gt(books.processingLeaseUntil, new Date()),
+      ),
+    );
 }
 export async function completedResults(id: string) {
   const groups = await db()
