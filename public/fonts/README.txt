@@ -9,3 +9,18 @@ https://github.com/google/fonts/tree/main/ofl/librebaskerville
 
 OpenDyslexic Regular:
 https://github.com/antijingoist/opendyslexic/tree/main/compiled
+
+Alice:
+https://github.com/google/fonts/tree/main/ofl/alice
+
+Comfortaa:
+https://github.com/google/fonts/tree/main/ofl/comfortaa
+
+Merriweather:
+https://github.com/google/fonts/tree/main/ofl/merriweather
+
+Noto Serif:
+https://github.com/google/fonts/tree/main/ofl/notoserif
+
+Roboto:
+https://github.com/google/fonts/tree/main/ofl/roboto

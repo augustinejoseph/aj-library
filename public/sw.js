@@ -1,5 +1,10 @@
-const CACHE = "aj-library-shell-v4";
+const CACHE = "aj-library-shell-v5";
 const APP_ASSETS = [
+  "/fonts/alice/alice.ttf",
+  "/fonts/comfortaa/comfortaa.ttf",
+  "/fonts/merriweather/merriweather.ttf",
+  "/fonts/notoserif/notoserif.ttf",
+  "/fonts/roboto/roboto.ttf",
   "/fonts/literata/Literata.ttf",
   "/fonts/librebaskerville/LibreBaskerville.ttf",
   "/fonts/opendyslexic/OpenDyslexic.woff2",

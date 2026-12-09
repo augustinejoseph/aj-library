@@ -166,6 +166,7 @@ export function ReaderCanvas({
   return (
     <div
       className="reader-canvas"
+      data-controls-visible={controls || pillVisible}
       role="region"
       aria-label="Book reader"
       tabIndex={0}
@@ -215,9 +216,11 @@ export function ReaderCanvas({
         const dx = touch.current.x - e.changedTouches[0].clientX;
         const dy = touch.current.y - e.changedTouches[0].clientY;
         if (Math.max(Math.abs(dx), Math.abs(dy)) > 45) {
-          e.preventDefault();
           swipe.current = Date.now();
-          turn((Math.abs(dx) > Math.abs(dy) ? dx : dy) > 0 ? 1 : -1);
+          if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            e.preventDefault();
+            turn(dx > 0 ? 1 : -1);
+          }
         }
         touch.current = null;
       }}

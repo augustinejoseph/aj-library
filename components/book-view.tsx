@@ -907,6 +907,26 @@ export function BookView({
                                     value: "OpenDyslexic, sans-serif",
                                     label: "OpenDyslexic",
                                   },
+                                  {
+                                    value: "'Alice', serif",
+                                    label: "Alice",
+                                  },
+                                  {
+                                    value: "'Comfortaa', sans-serif",
+                                    label: "Comfortaa",
+                                  },
+                                  {
+                                    value: "'Merriweather', serif",
+                                    label: "Merriweather",
+                                  },
+                                  {
+                                    value: "'Noto Serif', serif",
+                                    label: "Noto Serif",
+                                  },
+                                  {
+                                    value: "'Roboto', sans-serif",
+                                    label: "Roboto",
+                                  },
                                   { value: "Georgia, serif", label: "Georgia" },
                                   {
                                     value:

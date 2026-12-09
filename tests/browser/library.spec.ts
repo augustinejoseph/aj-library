@@ -173,7 +173,16 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
   expect(
     await page.evaluate(async () => {
       return Promise.all(
-        ["Literata", "Libre Baskerville", "OpenDyslexic"].map(async (font) => {
+        [
+          "Literata",
+          "Libre Baskerville",
+          "OpenDyslexic",
+          "Alice",
+          "Comfortaa",
+          "Merriweather",
+          "Noto Serif",
+          "Roboto",
+        ].map(async (font) => {
           const faces = await document.fonts.load(`19px "${font}"`);
           return (
             faces.length > 0 && faces.every((face) => face.status === "loaded")
@@ -181,7 +190,7 @@ test("library, source-linked cards, offline reload, and offline notes", async ({
         }),
       );
     }),
-  ).toEqual([true, true, true]);
+  ).toEqual(Array(8).fill(true));
   await expect(
     page.getByText(
       "Practice strengthens recall. Take breaks to make learning sustainable.",
@@ -764,6 +773,51 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
   );
   await viewport.click({ position: { x: 20, y: 40 } });
   await expect(page).toHaveURL(/section=1/);
+  for (const dy of [-200, 200]) {
+    const prevented = await viewport.evaluate((element, dy) => {
+      const start = new Touch({
+        identifier: 1,
+        target: element,
+        clientX: 180,
+        clientY: 300,
+      });
+      const end = new Touch({
+        identifier: 1,
+        target: element,
+        clientX: 160,
+        clientY: 300 + dy,
+      });
+      element.dispatchEvent(
+        new TouchEvent("touchstart", { bubbles: true, touches: [start] }),
+      );
+      const event = new TouchEvent("touchend", {
+        bubbles: true,
+        cancelable: true,
+        changedTouches: [end],
+      });
+      element.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, dy);
+    expect(prevented).toBe(false);
+    await expect(page).toHaveURL(/section=1/);
+  }
+  const before = (await viewport.boundingBox())!;
+  await expect(page.locator(".reader-settings")).toHaveAttribute(
+    "data-hidden",
+    "true",
+  );
+  await expect(
+    page.getByRole("button", { name: "Add note", exact: true }),
+  ).toBeHidden();
+  await showReaderPill(page);
+  await expect(
+    page.getByRole("button", { name: "Add note", exact: true }),
+  ).toBeVisible();
+  expect((await viewport.boundingBox())!.height).toBe(before.height);
+  const canvas = (await page.locator(".reader-canvas").boundingBox())!;
+  expect(before.y + before.height).toBeGreaterThan(
+    canvas.y + canvas.height - 30,
+  );
   for (const direction of [1, -1]) {
     await viewport.evaluate((element, direction) => {
       const start = new Touch({
@@ -776,7 +830,7 @@ test("fullscreen side taps and swipes cross section boundaries", async ({
         identifier: 1,
         target: element,
         clientX: direction > 0 ? 80 : 280,
-        clientY: 300,
+        clientY: 330,
       });
       element.dispatchEvent(
         new TouchEvent("touchstart", { bubbles: true, touches: [start] }),
@@ -860,7 +914,16 @@ test("center double taps toggle fullscreen and typography reflows the book", asy
   await settings
     .getByRole("button", { name: "Typography", exact: true })
     .click();
-  for (const font of ["Literata", "Libre Baskerville", "OpenDyslexic"]) {
+  for (const font of [
+    "Literata",
+    "Libre Baskerville",
+    "OpenDyslexic",
+    "Alice",
+    "Comfortaa",
+    "Merriweather",
+    "Noto Serif",
+    "Roboto",
+  ]) {
     await settings
       .getByRole("button", { name: "Reading font", exact: true })
       .click();
