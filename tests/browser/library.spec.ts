@@ -2206,3 +2206,41 @@ test("add book is a compact row using the active theme", async ({ page }) => {
   }
   await page.screenshot({ path: "/tmp/aj-add-book-themed.png" });
 });
+
+test("app switching preserves immersive reading and the next tap restores fullscreen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await openBook(page);
+  const viewport = page.locator(".reader-viewport");
+  await viewport.dblclick();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
+  await page.evaluate(async () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await document.exitFullscreen();
+  });
+  await expect(page.locator(".book-detail")).toHaveClass(/reader-immersive/);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await viewport.click();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page.locator(".book-detail")).not.toHaveClass(
+    /reader-immersive/,
+  );
+});

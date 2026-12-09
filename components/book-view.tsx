@@ -151,14 +151,33 @@ export function BookView({
   }, [keepAwake, controls, tab, book.id]);
 
   useEffect(() => {
+    let backgrounded = document.visibilityState === "hidden";
+    const trackVisibility = () => {
+      if (document.visibilityState === "hidden") backgrounded = true;
+      else if (document.fullscreenElement) backgrounded = false;
+    };
+    const resumeFullscreen = () => {
+      backgrounded = false;
+      if (readerFullscreen.current && !document.fullscreenElement) {
+        void document.documentElement
+          .requestFullscreen({ navigationUI: "hide" })
+          .catch(() => {});
+      }
+    };
     const restoreControls = () => {
       if (readerFullscreen.current && !document.fullscreenElement) {
+        // App switching drops native fullscreen; keep the immersive reader.
+        if (backgrounded || document.visibilityState === "hidden") return;
         readerFullscreen.current = false;
         changeControls(true);
       }
     };
+    document.addEventListener("visibilitychange", trackVisibility);
+    document.addEventListener("click", resumeFullscreen);
     document.addEventListener("fullscreenchange", restoreControls);
     return () => {
+      document.removeEventListener("visibilitychange", trackVisibility);
+      document.removeEventListener("click", resumeFullscreen);
       document.removeEventListener("fullscreenchange", restoreControls);
       if (readerFullscreen.current && document.fullscreenElement)
         void document.exitFullscreen().catch(() => {});
@@ -184,8 +203,10 @@ export function BookView({
         .catch(() => {
           readerFullscreen.current = false;
         });
-    } else if (readerFullscreen.current && document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
+    } else if (!controls) {
+      readerFullscreen.current = false;
+      if (document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
     }
   }
   const [fromEnd, setFromEnd] = useState(false);
