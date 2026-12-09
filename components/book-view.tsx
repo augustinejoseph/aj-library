@@ -74,9 +74,11 @@ export function BookView({
   mobile,
   theme,
   onThemeChange,
+  immersive = false,
   keepAwake,
   onKeepAwakeChange,
 }: {
+  immersive?: boolean;
   book: CachedBook;
   keepAwake: boolean;
   onKeepAwakeChange: (value: boolean) => void;
@@ -96,13 +98,13 @@ export function BookView({
 }) {
   const [cacheProgress, setCacheProgress] = useState<number | null>(null);
   const [cacheRetry, setCacheRetry] = useState(0);
-  const [controls, setControls] = useState(true);
+  const [controls, setControls] = useState(!immersive);
   const [textColor, setTextColor] = useState("");
   const [readingFont, setReadingFont] = useState("Georgia, serif");
   const [lineSpacing, setLineSpacing] = useState("1.6");
   const [paragraphSpacing, setParagraphSpacing] = useState("0.8");
   const [letterSpacing, setLetterSpacing] = useState("0");
-  const readerFullscreen = useRef(false);
+  const readerFullscreen = useRef(immersive);
   const [wakeSupported, setWakeSupported] = useState(false);
   const [wakeStatus, setWakeStatus] = useState("");
   useEffect(() => {

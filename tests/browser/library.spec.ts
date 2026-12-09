@@ -14,10 +14,13 @@ async function toggleActions(page: import("@playwright/test").Page) {
 }
 async function openBook(page: import("@playwright/test").Page) {
   await expect(
-    page.getByRole("link", { name: /The Practice of Learning/ }),
+    page.getByRole("link", { name: /^The Practice of Learning$/ }),
   ).toBeVisible();
   await dismissSidebar(page);
-  await page.getByRole("link", { name: /The Practice of Learning/ }).click();
+  const href = await page
+    .getByRole("link", { name: /^The Practice of Learning$/ })
+    .getAttribute("href");
+  await page.goto(href!.replace("/details", "/read"));
 }
 async function chooseView(page: import("@playwright/test").Page, name: string) {
   await dismissSidebar(page);
@@ -163,6 +166,43 @@ async function mockLibrary(
   );
   return book;
 }
+test("home controls, book details and immersive cover navigation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await expect(
+    page.getByRole("link", { name: "The Practice of Learning", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".library-tools .book-filter")).toHaveCount(0);
+  await expect(page.locator(".library-tools .category-filter")).toHaveCount(0);
+  await expect(page.locator(".floating-add")).toBeVisible();
+  await expect(page.locator(".book-card .status")).toHaveCSS(
+    "border-top-width",
+    "0px",
+  );
+  await dismissSidebar(page);
+  await page
+    .getByRole("link", { name: "The Practice of Learning", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/details$/);
+  await expect(
+    page.getByRole("heading", { name: "About document" }),
+  ).toBeVisible();
+  await expect(page.locator(".document-details dl")).toContainText("A. Reader");
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "About document" }),
+  ).toBeVisible();
+  await page.goto("/");
+  await dismissSidebar(page);
+  await page
+    .getByRole("link", { name: "Read The Practice of Learning", exact: true })
+    .click();
+  await expect(page.locator(".reader-immersive")).toBeVisible();
+});
+
 test("saved books appear while the library API is still loading", async ({
   page,
 }) => {
@@ -302,15 +342,12 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLibrary(page);
   await page.goto("/");
-  await page.locator(".category-filter summary").click();
+  await toggleActions(page);
   await page
-    .locator(".category-filter .dropdown-options")
+    .locator(".sidebar")
     .getByRole("button", { name: "Learning", exact: true })
     .click();
-  await expect(page.locator(".category-filter")).not.toHaveAttribute(
-    "open",
-    "",
-  );
+  await dismissSidebar(page);
   await openBook(page);
   await expect(page.locator(".reflow")).toContainText(
     "Practice strengthens recall",
@@ -354,9 +391,7 @@ test("mobile reader keeps contents collapsed and actions compact", async ({
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await page.locator(".sidebar .wordmark").click();
   await expect(page.locator(".sidebar")).toBeHidden();
-  await expect(page.locator(".category-filter summary")).toContainText(
-    "Learning",
-  );
+  await expect(page).toHaveURL(/category=Learning/);
 });
 
 test("idle library sync waits a minute", async ({ page }) => {
@@ -369,7 +404,7 @@ test("idle library sync waits a minute", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: /The Practice of Learning/ }),
+    page.getByRole("link", { name: /^The Practice of Learning$/ }),
   ).toBeVisible();
   const initial = reads;
   await page.clock.fastForward(59000);
@@ -513,7 +548,7 @@ test("dropdowns dismiss outside, share styles, and keep paragraph tools muted", 
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLibrary(page);
   await page.goto("/");
-  const categories = page.locator(".category-filter");
+  const categories = page.locator(".sort-control");
   await categories.locator("summary").click();
   await page.locator(".library-tools").click();
   await expect(categories).not.toHaveAttribute("open", "");
@@ -560,13 +595,14 @@ test("book URLs, filters, tabs and browser history survive reloads", async ({
 }) => {
   await mockLibrary(page);
   await page.goto("/?category=Learning&q=Practice");
-  const book = page.getByRole("link", { name: /The Practice of Learning/ });
+  const book = page.getByRole("link", { name: /^The Practice of Learning$/ });
   await expect(book).toHaveAttribute(
     "href",
-    `/books/${id}/read?category=Learning&q=Practice`,
+    `/books/${id}/details?category=Learning&q=Practice`,
   );
   await dismissSidebar(page);
   await book.click();
+  await page.goto(`/books/${id}/read?category=Learning&q=Practice`);
   await chooseView(page, "Notes & bookmarks");
   await expect(page).toHaveURL(
     `/books/${id}/notes?category=Learning&q=Practice`,
@@ -610,7 +646,7 @@ test("sidebar, top actions, application popup, and sync feedback", async ({
   await page.goto("/");
   await expect(page.locator(".library-tools")).toBeVisible();
   await expect(page.locator(".owner")).toHaveText("AA. Reader");
-  await expect(page.locator(".sidebar .add-book")).toBeVisible();
+  await expect(page.locator(".floating-add")).toBeVisible();
   await expect(page.locator(".sidebar .install-app")).toBeVisible();
   await expect(page.locator(".sidebar-bottom .header-actions")).toBeVisible();
   await expect(page.locator(".topbar .header-actions")).toHaveCount(0);
@@ -666,7 +702,7 @@ test("mobile actions live in the full-height sidebar", async ({ page }) => {
   await expect(page.locator(".topbar .add-book")).toHaveCount(0);
   await expect(page.locator(".topbar .aj-spaces-trigger")).toBeVisible();
   await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await expect(page.locator(".sidebar .add-book")).toBeVisible();
+  await expect(page.locator(".floating-add")).toBeVisible();
   await expect(page.locator(".sidebar .install-app")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Settings", exact: true }),
@@ -693,7 +729,7 @@ test("mobile actions live in the full-height sidebar", async ({ page }) => {
   ).toBeLessThan(2);
 
   const install = await page.locator(".sidebar .install-app").boundingBox();
-  const add = await page.locator(".sidebar .add-book").boundingBox();
+  const add = await page.locator(".floating-add").boundingBox();
   expect(install!.width).toBeCloseTo(add!.width, 1);
   expect(install!.width).toBeGreaterThan(230);
   await expect(page.locator(".sidebar .install-app")).toHaveText("Install app");
@@ -733,34 +769,14 @@ test("mobile search fills its row and back shares the top toolbar", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLibrary(page);
   await page.goto("/");
-  await expect(
-    page.getByRole("button", { name: "Book filter", exact: true }),
-  ).toHaveText("All books");
   const search = page.getByRole("textbox", {
     name: "Search titles and authors",
   });
-  await expect(search).toBeHidden();
-  const filter = await page.locator(".book-filter").boundingBox();
-  const icon = await page
-    .getByRole("button", { name: "Search library", exact: true })
-    .boundingBox();
-  expect(icon!.x).toBeGreaterThan(filter!.x);
-  expect(Math.abs(icon!.y - filter!.y)).toBeLessThan(8);
-  await page
-    .getByRole("button", { name: "Search library", exact: true })
-    .click();
-  await expect(search).toBeFocused();
-  for (const selector of [".book-filter", ".category-filter", ".sort-control"])
-    await expect(page.locator(selector)).toBeHidden();
-  const tools = (await page.locator(".library-tools").boundingBox())!;
-  const expanded = (await page.locator(".library-search").boundingBox())!;
-  expect(expanded.width).toBeCloseTo(tools.width, 0);
-  await search.fill("Practice");
-  await search.blur();
   await expect(search).toBeVisible();
-  await search.focus();
+  await expect(page.locator(".sort-control")).toBeVisible();
+  await search.fill("Practice");
   await search.press("Escape");
-  await expect(search).toBeHidden();
+  await expect(search).toHaveValue("");
   await openBook(page);
   const back = page.getByRole("link", { name: "Back to library", exact: true });
   await expect(back).toBeVisible();
@@ -2208,11 +2224,13 @@ test("pill shows document page and whole book total across sections", async ({
   await expect(counter).toHaveText("13 of 533");
 });
 
-test("add book is a compact row using the active theme", async ({ page }) => {
+test("add book is a floating circle using the active theme", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockLibrary(page);
   await page.goto("/");
-  const upload = page.locator(".upload-tile");
+  const upload = page.locator(".floating-add");
   await expect(upload).toBeVisible();
   expect((await upload.boundingBox())!.height).toBeLessThanOrEqual(100);
   for (const theme of ["white", "paper", "dark", "amoled"]) {
@@ -2224,7 +2242,7 @@ test("add book is a compact row using the active theme", async ({ page }) => {
       );
     const colors = await upload.evaluate((element) => {
       const probe = document.createElement("span");
-      probe.style.background = "var(--paper)";
+      probe.className = "primary";
       element.append(probe);
       const expected = getComputedStyle(probe).backgroundColor;
       probe.remove();

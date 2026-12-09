@@ -1,4 +1,10 @@
-export const bookViews = ["read", "cards", "notes", "processing"] as const;
+export const bookViews = [
+  "read",
+  "cards",
+  "notes",
+  "processing",
+  "details",
+] as const;
 export type BookViewName = (typeof bookViews)[number];
 export function bookPath(id: string, view: string = "read") {
   return `/books/${encodeURIComponent(id)}/${bookViews.includes(view as BookViewName) ? view : "read"}`;

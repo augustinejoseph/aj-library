@@ -58,6 +58,7 @@ export function LibraryApp() {
   )
     ? params.get("filter")!
     : "all";
+  const detailsOpen = parts[3] === "details";
   const settingsOpen = pathname === "/settings";
   const libraryQuery = new URLSearchParams();
   if (sort !== "newest") libraryQuery.set("sort", sort);
@@ -481,14 +482,6 @@ export function LibraryApp() {
         Settings
       </button>
       <InstallApp showLabel />
-      <button
-        className="primary add-book"
-        disabled={!online || busy}
-        onClick={() => input.current?.click()}
-      >
-        <Plus size={18} />
-        {busy ? "Adding book…" : "Add a book"}
-      </button>
     </div>
   );
   const appLauncher = (
@@ -754,8 +747,63 @@ export function LibraryApp() {
           </section>
         ) : selected && !chosen ? (
           <p className="notice">Opening book…</p>
+        ) : chosen && detailsOpen ? (
+          <section className="document-details">
+            <h1>About document</h1>
+            <BookTile
+              book={chosen}
+              online={online}
+              status={bookStatus(chosen)}
+              href={`${bookPath(chosen.id)}?immersive=1`}
+              details
+              onBookmark={() => bookmarkBook(chosen)}
+              onDelete={() => deleteBook(chosen)}
+              onError={setError}
+            />
+            <AppLink
+              className="primary document-read"
+              href={`${bookPath(chosen.id)}?immersive=1`}
+            >
+              Read book
+            </AppLink>
+            <dl>
+              <dt>Author</dt>
+              <dd>{chosen.author || "Unknown author"}</dd>
+              <dt>Genres</dt>
+              <dd>{chosen.categories.join(", ") || "Uncategorized"}</dd>
+              {typeof chosen.metadata.description === "string" && (
+                <>
+                  <dt>Description</dt>
+                  <dd>{chosen.metadata.description}</dd>
+                </>
+              )}
+              {typeof chosen.metadata.language === "string" && (
+                <>
+                  <dt>Document language</dt>
+                  <dd>{chosen.metadata.language}</dd>
+                </>
+              )}
+              <dt>Reading progress</dt>
+              <dd>
+                {Math.round(
+                  (chosen.state.progress.original?.furthest || 0) * 100,
+                )}
+                % · {bookStatus(chosen)}
+              </dd>
+              <dt>File format and size</dt>
+              <dd>
+                {chosen.format.toUpperCase()} ·{" "}
+                {(chosen.size / 1048576).toFixed(1)} MB
+              </dd>
+              <dt>Added to library</dt>
+              <dd>{new Date(chosen.createdAt).toLocaleDateString()}</dd>
+              <dt>File identifier</dt>
+              <dd className="document-hash">{chosen.hash}</dd>
+            </dl>
+          </section>
         ) : chosen ? (
           <BookView
+            immersive={params.get("immersive") === "1"}
             backHref={libraryHref}
             mobile={isMobile}
             theme={theme}
@@ -781,29 +829,6 @@ export function LibraryApp() {
         ) : (
           <section className="shelf">
             <div className="library-tools">
-              <SelectDropdown
-                className="book-filter"
-                label="Book filter"
-                value={filter}
-                options={[
-                  { value: "all", label: "All books" },
-                  { value: "unread", label: "Unread" },
-                  { value: "reading", label: "Reading" },
-                  { value: "finished", label: "Finished" },
-                  { value: "saved", label: "Bookmarked" },
-                ]}
-                onChange={setFilter}
-              />
-              <SelectDropdown
-                className="category-filter"
-                label="Category"
-                value={category}
-                options={[
-                  { value: "", label: "All categories" },
-                  ...categories.map((value) => ({ value, label: value })),
-                ]}
-                onChange={setCategory}
-              />
               <div
                 className={`library-search${searchOpen || query ? " search-open" : ""}`}
               >
@@ -870,28 +895,21 @@ export function LibraryApp() {
                   href={`${bookPath(b.id)}${suffix}`}
                 />
               ))}
-              <button
-                className="upload-tile"
-                disabled={!online || busy}
-                onClick={() => input.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (online && !busy) void upload(e.dataTransfer.files[0]);
-                }}
-              >
-                <span className="upload-icon" aria-hidden="true">
-                  <Plus size={22} />
-                </span>
-                <span className="upload-copy">
-                  <strong>Add a book</strong>
-                  <small>PDF, EPUB or MOBI · up to 100 MiB</small>
-                </span>
-              </button>
             </div>
           </section>
         )}
       </main>
+      {!selected && !settingsOpen && (
+        <button
+          className="primary floating-add"
+          aria-label="Add a book"
+          title="Add a book"
+          disabled={!online || busy}
+          onClick={() => input.current?.click()}
+        >
+          <Plus size={28} />
+        </button>
+      )}
       <input
         hidden
         ref={input}
@@ -973,7 +991,9 @@ function BookTile({
   onBookmark,
   onDelete,
   onError,
+  details = false,
 }: {
+  details?: boolean;
   online: boolean;
   onBookmark: () => Promise<void>;
   onDelete: () => Promise<void>;
@@ -982,6 +1002,7 @@ function BookTile({
   status: string;
   href: string;
 }) {
+  const readHref = `${bookPath(book.id)}${href.includes("?") ? `?${href.split("?")[1]}&immersive=1` : "?immersive=1"}`;
   const [cover, setCover] = useState("");
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -1049,26 +1070,52 @@ function BookTile({
   );
   return (
     <article className="book-card">
-      <AppLink className="book-tile" href={href} aria-label={book.title}>
-        <div
-          className={`book-cover tone-${parseInt(book.hash.slice(0, 2), 16) % 5}`}
+      <div className="book-tile">
+        <a
+          className="book-cover-link"
+          href={readHref}
+          aria-label={`Read ${book.title}`}
+          onClick={(event) => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            event.preventDefault();
+            if (document.fullscreenEnabled && !document.fullscreenElement)
+              void document.documentElement
+                .requestFullscreen({ navigationUI: "hide" })
+                .catch(() => {});
+            navigate(readHref);
+          }}
         >
-          {cover ? (
-            <img
-              src={cover}
-              alt={`Cover of ${book.title}`}
-              onError={() => setCover("")}
-            />
-          ) : (
-            <>
-              <span>{book.author}</span>
-              <strong>{book.title}</strong>
-              <BookOpen size={28} />
-            </>
-          )}
-          <span className="format">{book.format.toUpperCase()}</span>
-        </div>
-        <div className="book-description">
+          <div
+            className={`book-cover tone-${parseInt(book.hash.slice(0, 2), 16) % 5}`}
+          >
+            {cover ? (
+              <img
+                src={cover}
+                alt={`Cover of ${book.title}`}
+                onError={() => setCover("")}
+              />
+            ) : (
+              <>
+                <span>{book.author}</span>
+                <strong>{book.title}</strong>
+                <BookOpen size={28} />
+              </>
+            )}
+            <span className="format">{book.format.toUpperCase()}</span>
+          </div>
+        </a>
+        <AppLink
+          className="book-description"
+          href={details ? href : href.replace(/\/read(?=\?|$)/, "/details")}
+          aria-label={details ? `Read ${book.title}` : book.title}
+        >
           <h3>{book.title}</h3>
           <p>{book.author || "Unknown author"}</p>
           <small>
@@ -1077,8 +1124,8 @@ function BookTile({
               ? `${(book.size / 1048576).toFixed(1)} MB`
               : `${Math.max(1, Math.round(book.size / 1024))} kB`}
           </small>
-        </div>
-      </AppLink>
+        </AppLink>
+      </div>
       <div className="book-meta">
         <span className={`status ${status}`}>
           {book.status === "ready" ? status : book.status}
