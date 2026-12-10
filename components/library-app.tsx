@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useReaderPreference, haptic } from "@/lib/reader-preferences";
+import { loadDictionary } from "@/lib/dictionary";
+import { definitionLanguages } from "@/lib/definition-languages";
 import { uploadFile } from "@/lib/upload";
 import { ThemePicker, themes, type Theme } from "./theme-picker";
 import { SelectDropdown } from "./dropdown";
@@ -48,6 +51,24 @@ import { TokenUsageTotals } from "./token-usage";
 import type { TokenUsage } from "@/lib/token-usage";
 import type { ModelOption } from "@/lib/model-options";
 export function LibraryApp() {
+  const [dictionaryStatus, setDictionaryStatus] = useState("");
+  const [haptics, setHaptics] = useReaderPreference("haptics", true);
+  const [definitionLanguage, setDefinitionLanguage] = useReaderPreference(
+    "definition-language",
+    "English",
+  );
+  useEffect(() => {
+    const feedback = (event: MouseEvent) => {
+      if (
+        (event.target as HTMLElement).closest(
+          "button:not(:disabled), a, summary",
+        )
+      )
+        haptic();
+    };
+    document.addEventListener("click", feedback);
+    return () => document.removeEventListener("click", feedback);
+  }, []);
   const pathname = usePathname();
   const params = useSearchParams();
   const parts = pathname.split("/");
@@ -63,6 +84,13 @@ export function LibraryApp() {
     : "all";
   const detailsOpen = parts[3] === "details";
   const settingsOpen = pathname === "/settings";
+  useEffect(() => {
+    if (
+      (!selected || tab !== "read" || detailsOpen) &&
+      document.fullscreenElement
+    )
+      void document.exitFullscreen().catch(() => {});
+  }, [selected, tab, detailsOpen]);
   const libraryQuery = new URLSearchParams();
   if (sort !== "newest") libraryQuery.set("sort", sort);
   if (category) libraryQuery.set("category", category);
@@ -95,6 +123,44 @@ export function LibraryApp() {
     [busy, setBusy] = useState(false),
     [model, setModel] = useState(""),
     [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [lastReadId, setLastReadId] = useReaderPreference("last-read-book", "");
+  useEffect(() => {
+    if (selected && tab === "read" && !detailsOpen) setLastReadId(selected);
+  }, [selected, tab, detailsOpen]);
+  const lastRead =
+    books.find((book) => book.id === lastReadId) ||
+    [...books]
+      .filter((book) => book.state.progress.original?.location)
+      .sort((a, b) =>
+        (b.state.progress.original?.locationAt || "").localeCompare(
+          a.state.progress.original?.locationAt || "",
+        ),
+      )[0];
+  useEffect(() => {
+    if (session !== "ready") return;
+    let active = true;
+    setDictionaryStatus("Downloading dictionaries for offline reading…");
+    void Promise.allSettled(definitionLanguages.map(loadDictionary)).then(
+      (results) => {
+        if (!active) return;
+        const failed = definitionLanguages.filter(
+          (_, index) => results[index].status === "rejected",
+        );
+        setDictionaryStatus(
+          failed.length
+            ? `Connect to finish downloading: ${failed.join(", ")}.`
+            : "English and Malayalam dictionaries ready for offline reading.",
+        );
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [session, online]);
+  useEffect(() => {
+    if (definitionLanguage !== "English" && definitionLanguage !== "Malayalam")
+      setDefinitionLanguage("English");
+  }, [definitionLanguage]);
   const [usage, setUsage] = useState<TokenUsage>();
   const [bookToolbarTarget, setBookToolbarTarget] =
     useState<HTMLDivElement | null>(null);
@@ -850,6 +916,12 @@ export function LibraryApp() {
             >
               Read book
             </AppLink>
+            <AppLink
+              className="document-read"
+              href={`${bookPath(chosen.id, "highlights")}?from=details${libraryQuery.size ? `&${libraryQuery}` : ""}`}
+            >
+              Show all highlights
+            </AppLink>
             <BookAI
               key={chosen.id}
               book={chosen}
@@ -1004,6 +1076,16 @@ export function LibraryApp() {
           </section>
         )}
       </main>
+      {!selected && !settingsOpen && lastRead && (
+        <AppLink
+          className="primary floating-continue"
+          href={`${bookPath(lastRead.id)}?immersive=1`}
+          title={`Continue ${lastRead.title}`}
+          aria-label="Continue reading"
+        >
+          <BookOpen size={22} />
+        </AppLink>
+      )}
       {!selected && !settingsOpen && (
         <button
           className="primary floating-add"
@@ -1028,9 +1110,76 @@ export function LibraryApp() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="settings-title"
-            className="modal"
+            className="modal settings-modal"
           >
             <h2 id="settings-title">Settings</h2>
+            <h3>Reading preferences</h3>
+            <div className="theme-setting">
+              <span>Reading theme</span>
+              <ThemePicker value={theme} onChange={changeTheme} />
+              <small className="muted">
+                Applies across the app and is saved on this device.
+              </small>
+            </div>
+            <label className="wake-setting">
+              <input
+                type="checkbox"
+                checked={keepAwake}
+                disabled={!wakeSupported}
+                onChange={(event) => changeKeepAwake(event.target.checked)}
+              />
+              Keep screen awake in fullscreen
+            </label>
+            {!wakeSupported && (
+              <small className="muted">
+                Screen wake lock is unavailable in this browser.
+              </small>
+            )}
+            <label className="wake-setting">
+              <input
+                type="checkbox"
+                checked={haptics}
+                onChange={(event) => setHaptics(event.target.checked)}
+              />{" "}
+              Haptic feedback
+            </label>
+            <small className="muted">
+              Vibration on supported devices and browsers.
+            </small>
+            <div className="theme-setting">
+              <span>Meaning language</span>
+              <SelectDropdown
+                label="Meaning language"
+                value={definitionLanguage}
+                onChange={setDefinitionLanguage}
+                options={definitionLanguages.map((language) => ({
+                  value: language,
+                  label: language,
+                }))}
+              />
+            </div>
+            <small className="muted">
+              English and Malayalam dictionaries download automatically and are
+              saved on this device for offline reading. Switch languages in the
+              reader’s dictionary tabs. No definition API calls.
+            </small>
+            <small className="muted">
+              English: historical Webster’s definitions. Malayalam:{" "}
+              <a
+                href="https://olam.in/p/open/enml"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Olam
+              </a>
+              ,{" "}
+              <a href="/dictionaries/ODbL.txt" target="_blank" rel="noreferrer">
+                ODbL 1.0
+              </a>
+              .
+            </small>
+            {dictionaryStatus && <p role="status">{dictionaryStatus}</p>}
+            <h3>AI preferences</h3>
             <p className="muted">
               Choose your default provider and model. Requests use the
               configured Groq API key. You can change the model before each
@@ -1053,27 +1202,6 @@ export function LibraryApp() {
                 summaries, and retries.
               </p>
             </section>
-            <div className="theme-setting">
-              <span>Reading theme</span>
-              <ThemePicker value={theme} onChange={changeTheme} />
-              <small className="muted">
-                Applies across the app and is saved on this device.
-              </small>
-            </div>
-            <label className="wake-setting">
-              <input
-                type="checkbox"
-                checked={keepAwake}
-                disabled={!wakeSupported}
-                onChange={(event) => changeKeepAwake(event.target.checked)}
-              />
-              Keep screen awake in fullscreen
-            </label>
-            {!wakeSupported && (
-              <small className="muted">
-                Screen wake lock is unavailable in this browser.
-              </small>
-            )}
             <ModelPicker
               model={model}
               models={modelOptions}

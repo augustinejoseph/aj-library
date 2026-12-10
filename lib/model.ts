@@ -115,7 +115,7 @@ export type Progress = {
 };
 export type Annotation = {
   id: string;
-  kind: "note" | "bookmark";
+  kind: "note" | "bookmark" | "highlight";
   target: string;
   version: string;
   text: string;
@@ -146,7 +146,7 @@ export const mutationSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     id: z.string().uuid(),
-    kind: z.enum(["note", "bookmark"]),
+    kind: z.enum(["note", "bookmark", "highlight"]),
     annotationId: z.string().uuid(),
     version: z.string().max(100),
     target: z.string().min(1).max(200),

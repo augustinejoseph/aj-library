@@ -5,6 +5,8 @@ import { AppLink } from "./app-link";
 import { Dropdown, SelectDropdown } from "./dropdown";
 import { navigate as navigateUrl } from "@/lib/routes";
 import { createPortal } from "react-dom";
+import { useReaderPreference, highlightRanges } from "@/lib/reader-preferences";
+import { WordSelection } from "./word-selection";
 import { ReaderCanvas } from "./reader-canvas";
 import { BookAI } from "./book-ai";
 import {
@@ -84,11 +86,23 @@ export function BookView({
   const [cacheProgress, setCacheProgress] = useState<number | null>(null);
   const [cacheRetry, setCacheRetry] = useState(0);
   const controls = tab !== "read";
-  const [textColor, setTextColor] = useState("");
-  const [readingFont, setReadingFont] = useState("Georgia, serif");
-  const [lineSpacing, setLineSpacing] = useState("1.6");
-  const [paragraphSpacing, setParagraphSpacing] = useState("0.8");
-  const [letterSpacing, setLetterSpacing] = useState("0");
+  const [textColor, setTextColor] = useReaderPreference("text-color", "");
+  const [readingFont, setReadingFont] = useReaderPreference(
+    "font",
+    "Georgia, serif",
+  );
+  const [lineSpacing, setLineSpacing] = useReaderPreference(
+    "line-spacing",
+    "1.6",
+  );
+  const [paragraphSpacing, setParagraphSpacing] = useReaderPreference(
+    "paragraph-spacing",
+    "0.8",
+  );
+  const [letterSpacing, setLetterSpacing] = useReaderPreference(
+    "letter-spacing",
+    "0",
+  );
   const readerFullscreen = useRef(tab === "read");
   const [wakeSupported, setWakeSupported] = useState(false);
   const [wakeStatus, setWakeStatus] = useState("");
@@ -169,8 +183,6 @@ export function BookView({
       document.removeEventListener("visibilitychange", trackVisibility);
       document.removeEventListener("click", resumeFullscreen);
       document.removeEventListener("fullscreenchange", restoreControls);
-      if (readerFullscreen.current && document.fullscreenElement)
-        void document.exitFullscreen().catch(() => {});
       readerFullscreen.current = false;
     };
   }, [book.id, tab, backHref]);
@@ -192,7 +204,7 @@ export function BookView({
     [blob, setBlob] = useState<Blob>(),
     [busy, setBusy] = useState(false),
     [edit, setEdit] = useState(false),
-    [fontSize, setFontSize] = useState(19),
+    [fontSize, setFontSize] = useReaderPreference("font-size", 19),
     [cacheStatus, setCacheStatus] = useState(
       book.cached ? "Saved offline" : "Preparing offline copy…",
     ),
@@ -389,10 +401,10 @@ export function BookView({
   async function mutate(mutation: Mutation) {
     await saveMutation(book.id, mutation);
     await onChange();
-    if (online) {
-      await sync();
-      await onChange();
-    }
+    if (online)
+      void sync()
+        .then(onChange)
+        .catch((error) => onError(String(error)));
   }
   async function progress(
     key: string,
@@ -509,7 +521,9 @@ export function BookView({
   const cardList = cards.flatMap((s) => s.cards);
   const complete = state.progress[version]?.completed || [];
   const annotations = state.annotations.filter(
-    (annotation) => !annotation.deleted,
+    (annotation) =>
+      !annotation.deleted &&
+      (tab !== "highlights" || annotation.kind === "highlight"),
   );
   const noteChapter =
     note?.version === "original"
@@ -549,6 +563,7 @@ export function BookView({
           { value: "read", label: "Read book" },
           { value: "cards", label: "Idea cards" },
           { value: "notes", label: "Notes & bookmarks" },
+          { value: "highlights", label: "Highlights" },
           { value: "processing", label: "AI processing" },
         ]}
       />
@@ -1027,6 +1042,21 @@ export function BookView({
                     }
                   >
                     <div className="reader-pages">
+                      <WordSelection
+                        location={`${book.id}:${section.id}`}
+                        onHighlight={async (target, text) => {
+                          await mutate({
+                            id: crypto.randomUUID(),
+                            kind: "highlight",
+                            annotationId: crypto.randomUUID(),
+                            version: "original",
+                            target,
+                            text,
+                            baseRevision: 0,
+                            deleted: false,
+                          });
+                        }}
+                      />
                       {section.warnings.length > 0 && (
                         <details className="coverage-warning">
                           <summary>
@@ -1056,8 +1086,6 @@ export function BookView({
                           letterSpacing: `${letterSpacing}em`,
                         }}
                       >
-                        {section.paragraphs[0]?.text?.trim() !==
-                          section.chapter.trim() && <h2>{section.chapter}</h2>}
                         {book.format === "pdf" && (
                           <p className="muted">
                             Selectable text and passage tools · original page
@@ -1071,7 +1099,36 @@ export function BookView({
                             className={`passage ${highlight === p.id ? "highlight" : ""}`}
                             style={{ marginBottom: `${paragraphSpacing}em` }}
                           >
-                            {p.text && <p>{p.text}</p>}
+                            {p.text && (
+                              <p data-passage={p.id}>
+                                {(() => {
+                                  const ranges = highlightRanges(
+                                    p.text,
+                                    state.annotations
+                                      .filter(
+                                        (a) =>
+                                          a.kind === "highlight" &&
+                                          a.version === "original" &&
+                                          a.target === p.id &&
+                                          !a.deleted,
+                                      )
+                                      .map((a) => a.text),
+                                  );
+                                  let offset = 0;
+                                  const nodes = ranges.flatMap((range) => {
+                                    const nodes = [
+                                      p.text.slice(offset, range.start),
+                                      <mark key={range.start}>
+                                        {p.text.slice(range.start, range.end)}
+                                      </mark>,
+                                    ];
+                                    offset = range.end;
+                                    return nodes;
+                                  });
+                                  return [...nodes, p.text.slice(offset)];
+                                })()}
+                              </p>
+                            )}
                             {p.image && (
                               <figure>
                                 <img
@@ -1303,10 +1360,12 @@ export function BookView({
               )}
             </div>
           )}
-          {tab === "notes" && (
+          {(tab === "notes" || tab === "highlights") && (
             <div className="notes-list">
               <header className="notes-heading">
-                <h2>Notes & bookmarks</h2>
+                <h2>
+                  {tab === "highlights" ? "Highlights" : "Notes & bookmarks"}
+                </h2>
                 <p className="muted">
                   {annotations.length} saved{" "}
                   {annotations.length === 1 ? "item" : "items"}
@@ -1315,10 +1374,15 @@ export function BookView({
               {annotations.length === 0 && (
                 <div className="notes-empty">
                   <Bookmark size={24} />
-                  <h3>Keep something worth returning to</h3>
+                  <h3>
+                    {tab === "highlights"
+                      ? "No highlights yet"
+                      : "Keep something worth returning to"}
+                  </h3>
                   <p>
-                    Save a passage, idea card or note while reading. You’ll find
-                    it here.
+                    {tab === "highlights"
+                      ? "Select text while reading and choose Highlight to save it here."
+                      : "Save a passage, idea card or note while reading. You’ll find it here."}
                   </p>
                 </div>
               )}
@@ -1354,12 +1418,24 @@ export function BookView({
                         ) : (
                           <FileText size={16} />
                         )}
-                        {a.kind === "bookmark" ? "Bookmark" : "Note"}
+                        {a.kind === "bookmark"
+                          ? "Bookmark"
+                          : a.kind === "highlight"
+                            ? "Highlight"
+                            : "Note"}
                       </span>
                       <button
                         className="icon-button"
-                        aria-label="Delete annotation"
-                        title="Delete annotation"
+                        aria-label={
+                          a.kind === "highlight"
+                            ? "Remove highlight"
+                            : "Delete annotation"
+                        }
+                        title={
+                          a.kind === "highlight"
+                            ? "Remove highlight"
+                            : "Delete annotation"
+                        }
                         disabled={busy}
                         onClick={() =>
                           work(() =>
@@ -1385,8 +1461,18 @@ export function BookView({
                       </p>
                     )}
                     <h3 className="note-context">{context}</h3>
-                    {a.kind === "note" ? (
-                      <p className="note-text">{a.text}</p>
+                    {a.kind !== "bookmark" ? (
+                      <p className="note-text">
+                        {a.kind === "highlight"
+                          ? (() => {
+                              try {
+                                return JSON.parse(a.text).text;
+                              } catch {
+                                return a.text;
+                              }
+                            })()
+                          : a.text}
+                      </p>
                     ) : (
                       <p className="note-text">
                         {a.target === "book"

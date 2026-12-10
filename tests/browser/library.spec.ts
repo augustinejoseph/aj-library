@@ -2770,3 +2770,427 @@ test("generated cards can be previewed before the first version finishes", async
     "A newly generated idea",
   );
 });
+
+test("saved reader preferences, continue reading and word meanings", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("aj-library-font-size", "23");
+    localStorage.setItem("aj-library-line-spacing", '"1.8"');
+    localStorage.setItem("aj-library-definition-language", '"English"');
+    localStorage.setItem(
+      "aj-library-last-read-book",
+      '"11111111-1111-4111-8111-111111111111"',
+    );
+  });
+  let lookupCalls = 0;
+  await page.route("**/api/library/definition", async (route) => {
+    lookupCalls++;
+    await route.fulfill({ json: { meaning: "A test meaning in Malayalam." } });
+  });
+  await page.goto("/");
+  await expect(page.locator(".floating-continue")).toBeVisible();
+  await dismissSidebar(page);
+  await page
+    .getByRole("link", { name: "Continue reading", exact: true })
+    .click();
+  const passage = page.locator("[data-passage]").first();
+  await expect(passage).toBeVisible();
+  await expect(page.locator(".reflow")).toHaveCSS("font-size", "23px");
+  await expect(page.locator(".reflow > h2")).toHaveCount(0);
+  await passage.evaluate((element) => {
+    const node = element.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, node.textContent!.indexOf(" "));
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  await expect(page.locator(".word-selection [role=status]")).toContainText(
+    "arithmetic",
+  );
+  expect(lookupCalls).toBe(0);
+  await expect(page.locator(".offline-saved")).toHaveCount(1);
+  await context.setOffline(true);
+  await passage.evaluate((element) => {
+    const node = element.firstChild!;
+    const start = node.textContent!.indexOf("recall");
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + 6);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  await expect(page.locator(".word-selection [role=status]")).toContainText(
+    "trumpet",
+  );
+  expect(lookupCalls).toBe(0);
+  await expect(
+    page.getByRole("button", { name: "Close", exact: true }),
+  ).toHaveText("");
+  await expect(
+    page.getByRole("button", { name: "Highlight", exact: true }),
+  ).toHaveText("");
+  await expect(
+    page.getByRole("button", { name: "Highlight", exact: true }),
+  ).toBeVisible();
+});
+
+test("reader effect restarts preserve native fullscreen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.goto("/");
+  await expect(
+    page.getByRole("link", {
+      name: "Read The Practice of Learning",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await dismissSidebar(page);
+  await page
+    .getByRole("link", { name: "Read The Practice of Learning", exact: true })
+    .click();
+  await expect(page.locator(".reader-immersive")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
+  await page.evaluate(() =>
+    window.history.pushState(
+      null,
+      "",
+      `${window.location.pathname}?immersive=1&sort=title`,
+    ),
+  );
+  await expect(page.locator(".mobile-reader-back").first()).toHaveAttribute(
+    "href",
+    "/?sort=title",
+  );
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(true);
+  await expect(page.locator(".reader-immersive")).toBeVisible();
+  await page.evaluate(() => window.history.pushState(null, "", "/"));
+  await expect(page.locator(".floating-continue")).toBeVisible();
+  await expect(page.locator(".floating-continue")).toHaveText("");
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(false);
+});
+
+test("server dictionaries cache automatically and reader tabs work offline", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  const downloads: string[] = [];
+  page.on("request", (request) => {
+    if (/\/dictionaries\/(en|ml)\.json$/.test(request.url()))
+      downloads.push(request.url());
+  });
+  await page.goto("/settings");
+  await expect(
+    page.getByText(
+      "English and Malayalam dictionaries ready for offline reading.",
+    ),
+  ).toBeVisible();
+  await page.getByLabel("Meaning language", { exact: true }).click();
+  await expect(
+    page.getByLabel("Meaning language options").getByRole("button"),
+  ).toHaveCount(2);
+  await expect(
+    page.locator('input[accept=".json,application/json"]'),
+  ).toHaveCount(0);
+  await page
+    .getByLabel("Meaning language options")
+    .getByRole("button", { name: "Malayalam" })
+    .click();
+  expect(downloads).toHaveLength(2);
+  await page.goto("/");
+  await openBook(page);
+  const passage = page.locator("[data-passage]").first();
+  await expect(passage).toBeVisible();
+  await expect(page.locator(".offline-saved")).toHaveCount(1);
+  await context.setOffline(true);
+  await passage.evaluate((element) => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 0);
+    range.setEnd(element.firstChild!, 8);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  const popup = page.locator(".word-selection");
+  await expect(popup.getByRole("tab", { name: "മലയാളം" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(popup.locator("[role=status]")).toContainText("അഭ്യാസം");
+  const popupTop = (await popup.boundingBox())!.y;
+  await popup.getByRole("tab", { name: "English", exact: true }).click();
+  await expect(popup.locator("[role=status]")).toContainText("arithmetic");
+  expect((await popup.boundingBox())!.y).toBe(popupTop);
+  await popup.getByRole("tab", { name: "മലയാളം" }).click();
+  await expect(popup.locator("[role=status]")).toContainText("അഭ്യാസം");
+  expect(downloads).toHaveLength(2);
+  await popup.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(popup).toHaveCount(0);
+});
+
+test("long selections scroll while highlight and close icons stay fixed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({
+      json: {
+        ...source,
+        sections: [
+          {
+            ...source.sections[0],
+            paragraphs: [
+              {
+                id: "p1-b0",
+                text: "Practice strengthens recall. ".repeat(150),
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  const passage = page.locator("[data-passage]").first();
+  await expect(passage).toBeVisible();
+  await passage.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  const popup = page.locator(".word-selection");
+  const highlight = popup.getByRole("button", {
+    name: "Highlight",
+    exact: true,
+  });
+  const close = popup.getByRole("button", { name: "Close", exact: true });
+  await expect(highlight).toBeVisible();
+  await expect(close).toBeVisible();
+  const before = await highlight.boundingBox();
+  const content = popup.locator(".word-selection-content");
+  expect(
+    await content.evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
+    ),
+  ).toBe(true);
+  await content.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  expect(await highlight.boundingBox()).toEqual(before);
+  const pageNumber = await page
+    .locator("[data-screen-page]")
+    .getAttribute("data-screen-page");
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await content.hover();
+  await page.mouse.wheel(0, 600);
+  await expect(page.locator("[data-screen-page]")).toHaveAttribute(
+    "data-screen-page",
+    pageNumber!,
+  );
+  await expect(popup).toBeVisible();
+  await expect(close).toBeInViewport();
+  await expect(highlight).toBeInViewport();
+  await expect(highlight).toHaveText("");
+  await expect(close).toHaveText("");
+  await close.click();
+  await expect(popup).toHaveCount(0);
+});
+
+test("dictionary uses Settings preference, falls back, disables missing tabs and closes outside", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.addInitScript(() =>
+    localStorage.setItem("aj-library-definition-language", '"Malayalam"'),
+  );
+  await page.route("**/dictionaries/en.json", (route) =>
+    route.fulfill({
+      json: {
+        practice: "English practice meaning",
+        strengthens: "English only meaning",
+        recall: "English recall meaning",
+      },
+    }),
+  );
+  await page.route("**/dictionaries/ml.json", (route) =>
+    route.fulfill({ json: { practice: "അഭ്യാസം", recall: "ഓർമ്മ" } }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  const passage = page.locator("[data-passage]").first();
+  await expect(passage).toBeVisible();
+  const selectWord = async (word: string) => {
+    await passage.evaluate((element, word) => {
+      const text = element.firstChild!;
+      const start = text.textContent!.indexOf(word);
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + word.length);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    }, word);
+  };
+  const popup = page.locator(".word-selection");
+  const english = popup.getByRole("tab", { name: "English", exact: true });
+  const malayalam = popup.getByRole("tab", { name: "മലയാളം", exact: true });
+  await selectWord("strengthens");
+  await expect(malayalam).toBeDisabled();
+  await expect(english).toHaveAttribute("aria-selected", "true");
+  await expect(popup.getByRole("status")).toHaveText("English only meaning");
+  await selectWord("Practice");
+  await expect(malayalam).toHaveAttribute("aria-selected", "true");
+  await expect(popup.getByRole("status")).toHaveText("അഭ്യാസം");
+  await english.click();
+  await expect(popup.getByRole("status")).toHaveText(
+    "English practice meaning",
+  );
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("aj-library-definition-language"),
+    ),
+  ).toBe('"Malayalam"');
+  await selectWord("recall");
+  await expect(malayalam).toHaveAttribute("aria-selected", "true");
+  await expect(popup.getByRole("status")).toHaveText("ഓർമ്മ");
+  const location = page.url();
+  await page.locator(".reader-viewport").click({ position: { x: 3, y: 3 } });
+  await expect(popup).toHaveCount(0);
+  expect(page.url()).toBe(location);
+});
+
+test("dictionary falls back from English and disables both tabs for unknown words", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLibrary(page);
+  await page.route("**/dictionaries/en.json", (route) =>
+    route.fulfill({ json: { other: "Another word" } }),
+  );
+  await page.route("**/dictionaries/ml.json", (route) =>
+    route.fulfill({ json: { practice: "അഭ്യാസം" } }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  const passage = page.locator("[data-passage]").first();
+  await expect(passage).toBeVisible();
+  await passage.evaluate((element) => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 0);
+    range.setEnd(element.firstChild!, 8);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  const popup = page.locator(".word-selection");
+  await expect(
+    popup.getByRole("tab", { name: "English", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    popup.getByRole("tab", { name: "മലയാളം", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(popup.getByRole("status")).toHaveText("അഭ്യാസം");
+  await passage.evaluate((element) => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 9);
+    range.setEnd(element.firstChild!, 20);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  await expect(popup.getByRole("status")).toContainText(
+    "No dictionary meaning available",
+  );
+  await expect(
+    popup.getByRole("tab", { name: "English", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    popup.getByRole("tab", { name: "മലയാളം", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    popup.getByRole("button", { name: "Highlight", exact: true }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+});
+
+test("selections across paragraphs open the popup and highlight each passage", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const book = await mockLibrary(page);
+  await page.route("**/api/library/books/*/source", (route) =>
+    route.fulfill({
+      json: {
+        ...source,
+        sections: [
+          {
+            ...source.sections[0],
+            paragraphs: [
+              { id: "p1-b0", text: "Start selecting this sentence." },
+              { id: "p1-b1", text: "Continue into this next paragraph." },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/");
+  await openBook(page);
+  await expect(page.locator("[data-passage]")).toHaveCount(2);
+  await expect(page.locator(".offline-saved")).toHaveCount(1);
+  await context.setOffline(true);
+  await page.locator(".reflow").evaluate((element) => {
+    const paragraphs = element.querySelectorAll("[data-passage]");
+    const range = document.createRange();
+    range.setStart(paragraphs[0].firstChild!, 6);
+    range.setEnd(paragraphs[1].firstChild!, 13);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  const popup = page.locator(".word-selection");
+  await expect(popup.locator("strong")).toContainText(
+    "selecting this sentence.",
+  );
+  await expect(popup.locator("strong")).toContainText("Continue into");
+  await popup.getByRole("button", { name: "Highlight", exact: true }).click();
+  await expect(popup).toHaveCount(0);
+  await expect(page.locator('[data-passage="p1-b0"] mark')).toHaveText(
+    "selecting this sentence.",
+  );
+  await expect(page.locator('[data-passage="p1-b1"] mark')).toHaveText(
+    "Continue into",
+  );
+  await page.evaluate(
+    (id) => window.history.pushState(null, "", `/books/${id}/details`),
+    book.id,
+  );
+  await page.getByRole("link", { name: "Show all highlights" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Highlights", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".note-card")).toHaveCount(2);
+  await page.getByRole("button", { name: "Remove highlight" }).first().click();
+  await expect(page.locator(".note-card")).toHaveCount(1);
+});

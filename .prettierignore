@@ -25,3 +25,6 @@ drizzle/
 .workflow-data/
 
 tsconfig.extraction-check.json
+
+# Bundled dictionary data is kept compact.
+public/dictionaries/*.json

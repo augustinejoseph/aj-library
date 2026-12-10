@@ -4247,3 +4247,102 @@ progress {
   color: var(--muted);
   font-weight: normal;
 }
+
+.floating-continue {
+  position: fixed;
+  right: max(96px, calc(env(safe-area-inset-right) + 96px));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border-radius: 50%;
+  width: 60px;
+  height: 60px;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 5px 18px #0003;
+}
+.word-selection {
+  position: fixed;
+  top: 45dvh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px));
+  max-height: 45dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 100;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 5px 24px #0003;
+}
+.word-selection strong {
+  overflow-wrap: anywhere;
+}
+.reflow [data-passage] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.reflow mark {
+  background: #f6d86d99;
+  color: inherit;
+}
+
+.word-selection-header {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.word-selection-header [role="tablist"],
+.word-selection-header .actions {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.word-selection-header button {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 8px;
+  flex-shrink: 0;
+}
+.word-selection-header [aria-selected="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.word-selection-content {
+  padding: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+}
+
+.settings-modal > h3 {
+  margin: 24px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.settings-modal > h3:first-of-type {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+.settings-modal > small {
+  display: block;
+  margin: 6px 0 14px;
+}
+.settings-modal .theme-setting {
+  margin: 16px 0 8px;
+}
+.settings-modal .theme-setting > .dropdown {
+  width: 100%;
+}

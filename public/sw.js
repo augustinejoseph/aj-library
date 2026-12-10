@@ -1,4 +1,4 @@
-const CACHE = "aj-library-shell-v5";
+const CACHE = "aj-library-shell-v7";
 const APP_ASSETS = [
   "/fonts/alice/alice.ttf",
   "/fonts/comfortaa/comfortaa.ttf",

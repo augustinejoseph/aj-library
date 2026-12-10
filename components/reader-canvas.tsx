@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { haptic } from "@/lib/reader-preferences";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
 
 export function ReaderCanvas({
@@ -37,7 +38,7 @@ export function ReaderCanvas({
   const [position, setPosition] = useState(0);
   const [count, setCount] = useState(1);
   const wheel = useRef(0);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const touch = useRef<{ x: number; y: number; at: number } | null>(null);
   const swipe = useRef(0);
   const centerTap = useRef(0);
   const restored = useRef(false);
@@ -155,6 +156,7 @@ export function ReaderCanvas({
 
   function turn(direction: number) {
     centerTap.current = 0;
+    haptic();
     if (
       (direction < 0 && position > 0) ||
       (direction > 0 && position < count - 1)
@@ -180,6 +182,8 @@ export function ReaderCanvas({
       }}
       onKeyDown={(e) => {
         if (
+          e.shiftKey ||
+          window.getSelection()?.toString() ||
           (e.target as HTMLElement).closest(
             "button, input, select, textarea, summary",
           )
@@ -193,7 +197,11 @@ export function ReaderCanvas({
         } else if (e.key === "Escape" && !controls) onToggle();
       }}
       onWheel={(e) => {
-        if ((e.target as HTMLElement).closest(".reader-settings")) return;
+        if (
+          window.getSelection()?.toString() ||
+          (e.target as HTMLElement).closest(".reader-settings")
+        )
+          return;
         if (Math.abs(e.deltaY) < 12 && Math.abs(e.deltaX) < 12) return;
         const now = Date.now();
         if (now - wheel.current < 220) return;
@@ -210,13 +218,24 @@ export function ReaderCanvas({
           touch.current = null;
           return;
         }
-        touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        touch.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          at: Date.now(),
+        };
       }}
       onTouchCancel={() => {
         touch.current = null;
       }}
       onTouchEnd={(e) => {
-        if (!touch.current) return;
+        if (
+          !touch.current ||
+          Date.now() - touch.current.at > 400 ||
+          window.getSelection()?.toString()
+        ) {
+          touch.current = null;
+          return;
+        }
         const dx = touch.current.x - e.changedTouches[0].clientX;
         const dy = touch.current.y - e.changedTouches[0].clientY;
         if (Math.max(Math.abs(dx), Math.abs(dy)) > 45) {
@@ -233,7 +252,11 @@ export function ReaderCanvas({
         ref={viewport}
         className="reader-viewport"
         onClick={(e) => {
-          if (Date.now() - swipe.current < 500) return;
+          if (
+            Date.now() - swipe.current < 500 ||
+            window.getSelection()?.toString()
+          )
+            return;
           if (
             (e.target as HTMLElement).closest(
               "button, a, input, summary, select, textarea",

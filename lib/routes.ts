@@ -2,6 +2,7 @@ export const bookViews = [
   "read",
   "cards",
   "notes",
+  "highlights",
   "processing",
   "details",
 ] as const;
