@@ -45,3 +45,9 @@ Home card actions are sibling buttons to the book link. Book-level bookmarks reu
 The reader toolbar shows the current chapter title immediately after the book-view picker, truncating visually with the full title available on hover. All book views share the same outer toolbar position and a 12px content gap. Notes/bookmarks resolve original-source context and current-version card excerpts for readable previews, while retaining existing mutation and navigation handlers.
 
 The shared toolbar layout rule applies only outside `.reader-immersive`, so it cannot override fullscreen hiding. Chapter rows use the source section's `page` field at the right, with the source ordinal as a fallback. The note editor uses a native modal dialog to trap focus, restores focus on close and handles Escape through the existing note state. Save failures are visible inside the editor while retaining the existing mutation error handler.
+
+## Token-aware Groq scheduling
+
+`lib/groq.ts` locks the shared `ai_quota` row before reserving estimated input plus maximum completion tokens. `lib/groq-quota.ts` calculates when recent reservations leave enough room, enforces the free-plan 30-request/minute and 1,000-request/day ceilings, and accounts for provider token/request headroom until its reset. This replaces the unconditional 65-second delay. Cards and summaries share the same conservative ledger across books, models and server instances.
+
+The new JSONB `window` column stores bounded rolling reservations, the daily request count and provider budgets. Actual usage reconciles local tokens and unused provider token reservations; unknown usage keeps its reservation. Other in-flight reservations remain deducted when processing headers. The existing `nextAt` field now records provider retry/exhaustion pauses rather than pacing every successful call. Daily tokens still use the existing 24-hour window. No new service or dependency is required.

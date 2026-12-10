@@ -93,3 +93,13 @@ Current section text appears to the right of Read book and updates during sectio
 ## Fullscreen toolbar and note editor follow-up
 
 Top dropdown/section labels remain hidden in fullscreen; the regular-mode toolbar rule is scoped so its display style cannot override immersive hiding. Section rows show plain source-page numbers right-aligned after their title. The note popup has a compact header, readable chapter/card context, optional source preview, labeled focused textarea, length count and Cancel/Save actions. Native modal behavior traps focus and supports Escape; edits, offline saving, revision handling and validation stay on the existing mutation path, with inline save errors.
+
+## Token-aware quota scheduling — 2026-12-09
+
+Removed the fixed 65-second spacing between Groq calls. Each request reserves input estimates plus its maximum output against a database-backed rolling 61-second window. Requests proceed immediately when the token and request budgets permit; otherwise the run receives the earliest usable resume time. Completed calls replace estimates with actual token usage, and interrupted calls retain conservative reservations. Provider remaining-token/request headers constrain capacity even when positive but insufficient for the next request. HTTP 429 uses the provider retry/reset, falling back to 65 seconds only when neither supplies a usable delay.
+
+Run `npm run db:migrate` before deploying this code. `drizzle/0007_flimsy_leech.sql` adds the quota scheduling state with an empty default, preserving existing daily usage, saved cards, and provider pauses. Free-plan request ceilings remain 30/minute and 1,000/day; token budgets still use `GROQ_TOKENS_PER_MINUTE` and `GROQ_TOKENS_PER_DAY`. The shared budget is intentionally conservative across both supported models. Existing UI polling and processing continuation behavior are unchanged.
+
+Validation covers back-to-back calls, rolling token expiry, concurrent reservations, actual/unknown usage, positive but insufficient provider headroom, request caps, short and long retries, and card/summary pause-resume behavior. The migration and integration tests use an isolated temporary PostgreSQL database; no live Groq calls or configured application database changes are part of verification.
+
+Verification result: production build and TypeScript passed; all 84 tests passed with `AJ_LIBRARY_TEST_DB` pointing to the isolated migrated database. No browser suite or live Groq API calls were run for this backend change.

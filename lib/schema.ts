@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { ReadingState } from "./model";
+import type { QuotaWindow } from "./groq-quota";
 export const users = pgTable("users", {
   id: text().primaryKey(),
   email: text().notNull().unique(),
@@ -201,8 +202,12 @@ export const resultCards = pgTable(
   ],
 );
 
-// One shared quota ledger prevents simultaneous requests from different books/instances.
+// One shared quota ledger reserves budgets across books and server instances.
 export const aiQuota = pgTable("ai_quota", {
+  window: jsonb()
+    .$type<QuotaWindow>()
+    .notNull()
+    .default({ requests: [], dailyRequests: 0 }),
   id: text().primaryKey(),
   nextAt: timestamp({ withTimezone: true }).notNull(),
   dayStart: timestamp({ withTimezone: true }).notNull(),

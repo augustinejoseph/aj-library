@@ -1,0 +1,1 @@
+ALTER TABLE "ai_quota" ADD COLUMN "window" jsonb DEFAULT '{"requests":[],"dailyRequests":0}'::jsonb NOT NULL;

@@ -1,4 +1,11 @@
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import {
+  quotaResumeAt,
+  reserveWindow,
+  reconcileWindow,
+  type QuotaWindow,
+} from "./groq-quota";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { aiQuota } from "./schema";
@@ -48,7 +55,9 @@ export function retryTime(headers: Headers, status: number, now = Date.now()) {
         resetMilliseconds(headers.get(`x-ratelimit-reset-${resource}`)),
       );
   }
-  return new Date(now + Math.max(status === 429 ? 65000 : 0, delay));
+  return new Date(
+    now + Math.max(status === 429 ? (delay > 0 ? 1000 : 65000) : 0, delay),
+  );
 }
 export type Accounting = {
   providerId: string | null;
@@ -82,6 +91,7 @@ export async function groqCompletion(
     throw new Error(
       "This passage exceeds the configured Groq token budget. Increase the budget only if your account supports it.",
     );
+  const requestId = randomUUID();
   const reservation = await db("quota").transaction(async (tx) => {
     const now = new Date();
     await tx
@@ -99,13 +109,24 @@ export async function groqCompletion(
     const tokens = expired ? 0 : quota.tokens;
     if (tokens + reserved > dayLimit)
       throw new AIPaused(new Date(dayStart.getTime() + DAY));
-    // Persist before sending: a killed worker retains its reservation and cooldown.
+    const window = expired
+      ? { ...quota.window, dailyRequests: 0 }
+      : quota.window;
+    const resumeAt = quotaResumeAt(
+      window,
+      reserved,
+      minuteLimit,
+      dayStart.getTime() + DAY,
+      now.getTime(),
+    );
+    if (resumeAt) throw new AIPaused(new Date(resumeAt));
+    // Persist before sending: a killed worker retains its token reservation.
     await tx
       .update(aiQuota)
       .set({
         dayStart,
         tokens: tokens + reserved,
-        nextAt: new Date(now.getTime() + 65000),
+        window: reserveWindow(window, requestId, reserved, now.getTime()),
       })
       .where(eq(aiQuota.id, "groq"));
     return { dayStart, reserved };
@@ -177,13 +198,39 @@ export async function groqCompletion(
         .from(aiQuota)
         .where(eq(aiQuota.id, "groq"))
         .for("update");
+      const now = Date.now();
       const nextAt = response
-        ? retryTime(response.headers, response.status)
-        : new Date(Date.now() + 65000);
+        ? retryTime(response.headers, response.status, now)
+        : new Date(now);
+      const budgets: Pick<QuotaWindow, "providerTokens" | "providerRequests"> =
+        {};
+      for (const resource of ["tokens", "requests"] as const) {
+        const value = response?.headers.get(
+          `x-ratelimit-remaining-${resource}`,
+        );
+        const remaining =
+          value === null || value === undefined || !value.trim()
+            ? NaN
+            : Number(value);
+        const reset = resetMilliseconds(
+          response?.headers.get(`x-ratelimit-reset-${resource}`) ?? null,
+        );
+        if (Number.isSafeInteger(remaining) && remaining >= 0 && reset > 0)
+          budgets[
+            resource === "tokens" ? "providerTokens" : "providerRequests"
+          ] = { remaining, resetAt: now + reset };
+      }
       await tx
         .update(aiQuota)
         .set({
           nextAt: new Date(Math.max(quota.nextAt.getTime(), nextAt.getTime())),
+          window: reconcileWindow(
+            quota.window,
+            requestId,
+            actual,
+            budgets,
+            now,
+          ),
           tokens:
             quota.tokens +
             (actual !== undefined &&

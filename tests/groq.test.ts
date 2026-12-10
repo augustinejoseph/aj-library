@@ -8,6 +8,12 @@ import {
   MAX_OUTPUT_TOKENS,
   models,
 } from "../lib/ai";
+import {
+  emptyWindow,
+  reserveWindow,
+  reconcileWindow,
+  quotaResumeAt,
+} from "../lib/groq-quota";
 import { retryTime, resetMilliseconds } from "../lib/groq";
 import { summaryPlan, summaryPrompt } from "../lib/summaries";
 import {
@@ -158,4 +164,104 @@ it("reduces all saved cards into bounded cached chapter and book summaries", () 
   expect(saved.has("chapter:1")).toBe(true);
   expect(saved.has("book")).toBe(true);
   expect(summaryPlan(groups, saved)).toBeUndefined();
+});
+
+describe("token-aware request scheduling", () => {
+  const now = 100000;
+  const dayReset = now + 86400000;
+  it("sends small requests immediately and waits only until enough reservations expire", () => {
+    let window = reserveWindow(emptyWindow(), "a", 3000, now);
+    expect(quotaResumeAt(window, 3000, 8000, dayReset, now)).toBeUndefined();
+    window = reserveWindow(window, "b", 3000, now + 10000);
+    expect(quotaResumeAt(window, 3000, 8000, dayReset, now + 10000)).toBe(
+      now + 61000,
+    );
+    expect(quotaResumeAt(window, 7000, 8000, dayReset, now + 10000)).toBe(
+      now + 71000,
+    );
+    expect(
+      quotaResumeAt(window, 3000, 8000, dayReset, now + 61000),
+    ).toBeUndefined();
+  });
+  it("reconciles actual usage and keeps unknown or interrupted usage reserved", () => {
+    const window = reserveWindow(emptyWindow(), "a", 7000, now);
+    expect(quotaResumeAt(window, 2000, 8000, dayReset, now)).toBe(now + 61000);
+    const known = reconcileWindow(window, "a", 200, {}, now);
+    expect(quotaResumeAt(known, 7000, 8000, dayReset, now)).toBeUndefined();
+    const unknown = reconcileWindow(window, "a", undefined, {}, now);
+    expect(unknown.requests[0].tokens).toBe(7000);
+    expect(quotaResumeAt(unknown, 2000, 8000, dayReset, now)).toBe(now + 61000);
+  });
+  it("reserves provider headroom and honors resets even when remaining tokens are positive", () => {
+    let window = {
+      ...emptyWindow(),
+      providerTokens: { remaining: 2500, resetAt: now + 20000 },
+    };
+    expect(quotaResumeAt(window, 3000, 8000, dayReset, now)).toBe(now + 20000);
+    window = reserveWindow(window, "a", 2000, now) as typeof window;
+    expect(window.providerTokens.remaining).toBe(500);
+    expect(quotaResumeAt(window, 1000, 8000, dayReset, now)).toBe(now + 20000);
+    expect(
+      quotaResumeAt(window, 1000, 8000, dayReset, now + 20000),
+    ).toBeUndefined();
+  });
+  it("preserves headroom reservations when reconciling out-of-order responses", () => {
+    let window = reserveWindow(
+      reserveWindow(emptyWindow(), "a", 2000, now),
+      "b",
+      3000,
+      now,
+    );
+    window = reconcileWindow(
+      window,
+      "a",
+      100,
+      { providerTokens: { remaining: 6000, resetAt: now + 20000 } },
+      now,
+    );
+    expect(window.providerTokens?.remaining).toBe(3000);
+    window = reconcileWindow(
+      window,
+      "b",
+      100,
+      { providerTokens: { remaining: 7000, resetAt: now + 10000 } },
+      now,
+    );
+    expect(window.providerTokens).toEqual({
+      remaining: 5900,
+      resetAt: now + 20000,
+    });
+  });
+  it("enforces request limits even when tokens are plentiful", () => {
+    let window = emptyWindow();
+    for (let i = 0; i < 30; i++)
+      window = reserveWindow(window, String(i), 1, now);
+    expect(quotaResumeAt(window, 1, 8000, dayReset, now)).toBe(now + 61000);
+    expect(
+      quotaResumeAt(
+        { ...emptyWindow(), dailyRequests: 1000 },
+        1,
+        8000,
+        dayReset,
+        now,
+      ),
+    ).toBe(dayReset);
+    expect(
+      quotaResumeAt(
+        {
+          ...emptyWindow(),
+          providerRequests: { remaining: 0, resetAt: dayReset },
+        },
+        1,
+        8000,
+        dayReset,
+        now,
+      ),
+    ).toBe(dayReset);
+  });
+  it("uses a short provider retry without forcing the former 65-second delay", () => {
+    expect(
+      retryTime(new Headers({ "retry-after": "2" }), 429, now).getTime(),
+    ).toBe(now + 2000);
+  });
 });

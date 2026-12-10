@@ -31,3 +31,12 @@
 | `tests/integration.test.ts`          | Database-dependent upload naming and duplicate/finalization coverage                                 |
 
 `tests/delete-book.test.ts` covers deletion ownership/origin failures, active processing leases, storage failures and successful cleanup. `tests/offline.test.ts` verifies deletion removes only the intended book's cache and pending mutations and prevents stale-response resurrection.
+
+| File                            | Responsibility                                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `lib/groq.ts`                   | Atomic quota reservations, Groq calls, usage reconciliation and provider retry/reset handling |
+| `lib/groq-quota.ts`             | Rolling token/request scheduling and conservative provider headroom accounting                |
+| `lib/schema.ts`                 | Typed persisted quota scheduling window                                                       |
+| `drizzle/0007_flimsy_leech.sql` | Adds scheduling state while retaining existing quota data                                     |
+| `tests/groq.test.ts`            | Token-window, request-limit and provider-header scheduling checks                             |
+| `tests/integration.test.ts`     | PostgreSQL reservation races, immediate follow-up calls and durable pause/resume              |

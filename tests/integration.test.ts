@@ -52,6 +52,7 @@ import { processBook } from "../lib/processing";
 import { signQuote } from "../lib/quotes";
 import { PROMPT_VERSION } from "../lib/ai";
 import { AIPaused, groqCompletion } from "../lib/groq";
+import { emptyWindow } from "../lib/groq-quota";
 import { summarySchema } from "../lib/summaries";
 import type { Source } from "../lib/model";
 const url = process.env.AJ_LIBRARY_TEST_DB;
@@ -182,10 +183,20 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     vi.unstubAllGlobals();
   });
   it("reserves shared quota atomically across independent requests and reconciles usage", async () => {
+    let finish!: () => void;
+    let started!: () => void;
+    const inFlight = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        Response.json({
+      vi.fn(async () => {
+        started();
+        await release;
+        return Response.json({
           id: "quota-test",
           usage: { prompt_tokens: 20, completion_tokens: 10 },
           choices: [
@@ -196,8 +207,8 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
               },
             },
           ],
-        }),
-      ),
+        });
+      }),
     );
     const usage = vi.fn();
     const call = () =>
@@ -206,15 +217,17 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
         "Summarize",
         "Text",
         summarySchema,
-        1200,
+        6000,
         usage,
       );
-    const outcomes = await Promise.allSettled([call(), call()]);
-    expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
-    const failed = outcomes.find(
-      (o) => o.status === "rejected",
-    ) as PromiseRejectedResult;
-    expect(failed.reason).toBeInstanceOf(AIPaused);
+    const first = call();
+    await inFlight;
+    try {
+      await expect(call()).rejects.toBeInstanceOf(AIPaused);
+    } finally {
+      finish();
+    }
+    await first;
     expect(fetch).toHaveBeenCalledTimes(1);
     const [quota] = await db()
       .select()
@@ -231,6 +244,62 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     expect(request.usage).toBeUndefined();
     expect(request.response_format.json_schema.strict).toBe(true);
     expect(request.reasoning_effort).toBe("low");
+  });
+  it("runs small requests back-to-back and waits for positive but insufficient provider headroom", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            id: "fast-summary",
+            usage: { prompt_tokens: 20, completion_tokens: 10 },
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({ summary: "Quick summary." }),
+                },
+              },
+            ],
+          },
+          {
+            headers: {
+              "x-ratelimit-remaining-tokens": "7000",
+              "x-ratelimit-reset-tokens": "10s",
+            },
+          },
+        ),
+      ),
+    );
+    const call = () =>
+      groqCompletion(
+        "openai/gpt-oss-120b",
+        "Summarize",
+        "Text",
+        summarySchema,
+        1200,
+        () => {},
+      );
+    await expect(call()).resolves.toEqual({ summary: "Quick summary." });
+    await expect(call()).resolves.toEqual({ summary: "Quick summary." });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [quota] = await db()
+      .select()
+      .from(aiQuota)
+      .where(eq(aiQuota.id, "groq"));
+    expect(quota.tokens).toBe(60);
+    expect(quota.window.requests.map((r) => r.tokens)).toEqual([30, 30]);
+    await db()
+      .update(aiQuota)
+      .set({
+        window: {
+          ...quota.window,
+          providerTokens: { remaining: 1000, resetAt: Date.now() + 10000 },
+        },
+      })
+      .where(eq(aiQuota.id, "groq"));
+    await expect(call()).rejects.toBeInstanceOf(AIPaused);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
   it("persists provider daily throttling without repeatedly calling Groq", async () => {
     vi.stubGlobal(
@@ -599,22 +668,30 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
       vi.fn(async (_url, options) => {
         const request = JSON.parse(String(options?.body));
         const isSummary = request.max_completion_tokens === 1200;
-        return Response.json({
-          id: "request-based",
-          usage: { prompt_tokens: 10, completion_tokens: 20 },
-          choices: [
-            {
-              finish_reason: "stop",
-              message: {
-                content: JSON.stringify(
-                  isSummary
-                    ? { summary: "Practice helps recall, with breaks." }
-                    : body,
-                ),
+        return Response.json(
+          {
+            id: "request-based",
+            usage: { prompt_tokens: 10, completion_tokens: 20 },
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify(
+                    isSummary
+                      ? { summary: "Practice helps recall, with breaks." }
+                      : body,
+                  ),
+                },
               },
+            ],
+          },
+          {
+            headers: {
+              "x-ratelimit-remaining-tokens": "0",
+              "x-ratelimit-reset-tokens": "1m",
             },
-          ],
-        });
+          },
+        );
       }),
     );
     const replies = await Promise.all([
@@ -639,7 +716,7 @@ describe.skipIf(!enabled)("isolated PostgreSQL integration", () => {
     for (let i = 0; i < 4; i++) {
       await db()
         .update(aiQuota)
-        .set({ nextAt: new Date(0) })
+        .set({ nextAt: new Date(0), window: emptyWindow() })
         .where(eq(aiQuota.id, "groq"));
       await db()
         .update(runs)
