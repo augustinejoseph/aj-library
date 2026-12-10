@@ -4285,6 +4285,7 @@ progress {
   overflow-wrap: anywhere;
 }
 .reflow [data-passage] {
+  -webkit-touch-callout: none;
   user-select: text;
   -webkit-user-select: text;
 }

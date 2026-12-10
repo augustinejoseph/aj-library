@@ -2942,6 +2942,36 @@ test("server dictionaries cache automatically and reader tabs work offline", asy
   await expect(popup).toHaveCount(0);
 });
 
+test("reader suppresses the native selection menu only on book passages", async ({
+  page,
+}) => {
+  await mockLibrary(page);
+  await page.goto("/");
+  await openBook(page);
+  const passage = page.locator("[data-passage]").first();
+  await expect(passage).toBeVisible();
+  const canceled = await passage.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    return !element.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  expect(canceled).toBe(true);
+  await expect(page.locator(".word-selection")).toBeVisible();
+  expect(
+    await page
+      .locator(".word-selection")
+      .evaluate((element) =>
+        element.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+      ),
+  ).toBe(true);
+});
+
 test("long selections scroll while highlight and close icons stay fixed", async ({
   page,
 }) => {

@@ -80,11 +80,20 @@ export function WordSelection({
       selecting.current = false;
       if (!popup.current?.contains(event.target as Node)) change();
     };
+    const contextMenu = (event: MouseEvent) => {
+      const target = event.target;
+      const passage =
+        target instanceof Element ? target.closest("[data-passage]") : null;
+      if (passage && anchor.current?.parentElement?.contains(passage)) {
+        event.preventDefault();
+        finish(event);
+      }
+    };
     document.addEventListener("pointerdown", start);
     document.addEventListener("pointerup", finish);
     document.addEventListener("pointercancel", finish);
     document.addEventListener("touchend", finish);
-    document.addEventListener("contextmenu", finish);
+    document.addEventListener("contextmenu", contextMenu);
     document.addEventListener("selectionchange", change);
     return () => {
       clearTimeout(timer);
@@ -93,7 +102,7 @@ export function WordSelection({
       document.removeEventListener("pointerup", finish);
       document.removeEventListener("pointercancel", finish);
       document.removeEventListener("touchend", finish);
-      document.removeEventListener("contextmenu", finish);
+      document.removeEventListener("contextmenu", contextMenu);
     };
   }, [location]);
   useEffect(() => {
